@@ -1,0 +1,20 @@
+duration_s: 11.42400
+turns: 5.11498
+min_pitch_deg: -86.54772
+max_pitch_deg: 86.10735
+max_roll_deg: 7.61805
+max_horizontal_drift_m: 0.35329
+final_horizontal_speed_m_s: 0.00171
+final_yaw_rate_rad_s: -0.00469
+non_wheel_or_self_contact_steps: 0.00000
+four_support_fraction_when_level: 0.71883
+four_support_moving_steps: 91.00000
+min_fore_aft_spacing_mm: 216.95789
+median_fore_aft_spacing_mm: 232.67301
+mean_abs_lateral_force_N: 38.35448
+max_abs_lateral_force_N: 116.97647
+max_abs_lateral_force_all_phases_N: 116.97647
+non-adjacent pairs per frame 120
+min same-side wheel-centre distance (mm) 203.26
+lower bound on same-side tyre clearance (mm) 38.02
+2857 frames checked, first collision index by non-adjacent body pair: {}

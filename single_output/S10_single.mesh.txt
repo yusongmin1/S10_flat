@@ -1,0 +1,4 @@
+non-adjacent pairs per frame 120
+min same-side wheel-centre distance (mm) 205.41
+lower bound on same-side tyre clearance (mm) 40.17
+2857 frames checked, first collision index by non-adjacent body pair: {}
