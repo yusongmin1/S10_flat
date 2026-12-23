@@ -1,8 +1,27 @@
 # 云深处小山猫 S10 平地速度跟踪
 
-[S10 单腿回旋 PPO 任务](SINGLE.md)在抬头时用左后轮支撑，抬尾时用左前轮支撑，附视频和逐轮接地数据。
+三个任务共用 mjlab 注册、场景和 RSL-RL 训练入口。双腿和单腿回旋的配置、回放、训练方法及测试结果见 [S10 回旋任务](docs/MJLAB_SPIN.md)。
 
-[S10 托马斯回旋强化学习](SPIN.md)包含独立的 PPO 训练、权重、正转视频与双向数据、STL 自碰撞复核。
+```bash
+.venv/bin/python scripts/play.py --task double
+.venv/bin/python scripts/play.py --task single
+scripts/train.sh --task double
+scripts/train.sh --task single
+```
+
+不传 `--task` 时运行原平地速度跟踪任务。
+
+## 目录
+
+| 路径 | 内容 |
+| --- | --- |
+| `s10_flat/` | mjlab 任务包：平地行走及 `spin/` 下的双腿、单腿回旋 |
+| `scripts/` | 训练、回放和评估脚本 |
+| `tests/` | 测试 |
+| `docs/` | 回旋任务说明 |
+| `pyproject.toml` | 包构建配置与依赖 |
+
+所有命令都在项目根目录执行。`s10_flat` 包以可编辑方式安装。
 
 mjlab 任务名为 `Mjlab-Velocity-Flat-DeepRobotics-S10`。训练使用 MuJoCo-Warp 和 RSL-RL PPO。地面为平面，物理仿真 200 Hz，控制和策略更新 50 Hz，每回合 20 秒。
 
@@ -14,19 +33,37 @@ mjlab 任务名为 `Mjlab-Velocity-Flat-DeepRobotics-S10`。训练使用 MuJoCo-
 cd "/home/zju/Documents/ChatGPT/New project/s10_flat"
 
 # 回放最近一次训练的最新权重
-.venv/bin/python play.py
+.venv/bin/python scripts/play.py
 
 # 在十组固定指令下评估
-.venv/bin/python evaluate.py
+.venv/bin/python scripts/evaluate.py
 
 # 重新开始训练，默认 2048 个并行环境、3000 轮
-./train.sh
+scripts/train.sh
 
 # 或续训最近一次训练的最新权重，追加 1000 轮
-./train.sh --agent.resume True --agent.max-iterations 1000
+scripts/train.sh --agent.resume True --agent.max-iterations 1000
 ```
 
-回放使用 Viser，打开终端输出的本地地址。在 S10 面板中调节 `vx`、`vy` 和 `yaw rate`。三个滑块为零时站立。取消 Manual 后，下一次采样会恢复随机指令。也可以用 `play.py --viewer native` 在原生窗口中查看随机指令。
+回放使用 Viser，打开终端输出的本地地址。在 S10 面板中调节 `vx`、`vy` 和 `yaw rate`。三个滑块为零时站立。取消 Manual 后，下一次采样会恢复随机指令。也可以用 `scripts/play.py --viewer native` 在原生窗口中查看随机指令。
+
+### MuJoCo Sim2Sim（摇杆控制）
+
+`deploy_mujoco/` 参照 dreamwaq 的 `deploy_mujoco` 编写。它用 CPU MuJoCo 和 onnxruntime 运行策略，不依赖 mjlab。`s10_flat/control.py` 中的步态参考、逆运动学和重力补偿已移植为 numpy，按 200 Hz 计算腿部 PD 力矩和轮速反馈力矩。物理参数与回放一致，在 `deploy_mujoco/configs/s10_flat.yaml` 中设置。
+
+```bash
+# 窗口运行，默认加载最近的 model_*.pt，首次运行时在旁边导出同名 .onnx
+.venv/bin/python deploy_mujoco/deploy_mujoco_s10.py
+.venv/bin/python deploy_mujoco/deploy_mujoco_s10.py --policy logs/rsl_rl/s10_flat/<运行目录>/model_2999.pt
+
+# 无窗口，按固定指令跑 5 秒，输出第 1 秒之后的平均速度
+.venv/bin/python deploy_mujoco/deploy_mujoco_s10.py --headless --cmd 1.0 0 0 --cmd 0 0 0.8
+
+# 查看手柄原始轴号和按键号，用于修改 joystick_axes 和 joystick_buttons
+.venv/bin/python deploy_mujoco/deploy_mujoco_s10.py --joystick_test
+```
+
+手柄操作：左摇杆上下控制 `vx`，左右控制 `vy`；右摇杆左右控制偏航角速度。LB/RB 切换挡位，三挡的 `vx` 上限分别为 0.5、1.0、1.5 m/s。Y 键复位机器人。`vy` 和偏航角速度上限沿用训练值 0.45 m/s 和 1.2 rad/s。没有手柄时用键盘：上下方向键或 6/7 调 `vx`，8/9 调 `vy`，左右方向键或 -/= 调偏航角速度，End 清零，PgUp/PgDn 换挡，Home 复位。按键为全局监听，避开了 MuJoCo 查看器自带的字母和 0–5 快捷键。终端每 0.5 秒打印一次指令、实测速度（航向坐标系）和误差；画面中蓝色箭头为指令，绿色箭头为实测速度。机器人倾斜超过 1.2 rad 或数值发散时自动复位。
 
 日志和权重保存在 `logs/rsl_rl/s10_flat/<运行目录>/`。回放和评估都支持 `--checkpoint 路径/model_499.pt` 指定文件。使用 `.venv/bin/python -m tensorboard.main --logdir logs/rsl_rl/s10_flat` 查看训练曲线。
 
@@ -80,16 +117,16 @@ Actor 与 Critic 的输入均为 53 维。训练时仅 Actor 的传感器量加�
 | 每个物理步 | 执行器延迟 | 腿部位置目标和轮速目标均延迟 0–3 步，即 0–15 ms |
 | 每个控制步 | Actor 均匀噪声 | 角速度 ±0.2 rad/s、重力投影 ±0.05、腿角 ±0.01 rad、关节角速度 ±0.5 rad/s（缩放后 ±0.025） |
 
-指令和上一帧动作不加噪，Critic 使用干净观测。回放和评估关闭上述随机化，腿和轮的折算惯量固定为区间中值 0.002 kg·m²。原有权重仍可加载。要从头训练带随机化的策略，运行 `./train.sh`。
+指令和上一帧动作不加噪，Critic 使用干净观测。回放和评估关闭上述随机化，腿和轮的折算惯量固定为区间中值 0.002 kg·m²。原有权重仍可加载。要从头训练带随机化的策略，运行 `scripts/train.sh`。
 
 ## 验证和复现
 
 ```bash
 # 验证观测隔离、步态切换、正反转和训练随机化
-.venv/bin/python test_task.py
+.venv/bin/python tests/test_task.py
 
 # 仅评估参考控制，不使用神经网络
-.venv/bin/python evaluate.py --reference
+.venv/bin/python scripts/evaluate.py --reference
 
 # 在本机已有 mjlab 依赖的 Python 环境中重建虚拟环境
 python -m venv --system-site-packages .venv
@@ -105,7 +142,7 @@ python -m venv --system-site-packages .venv
 使用 1024 个并行环境训练 500 轮，共 12,288,000 个环境步。权重在 [model_499.pt](logs/rsl_rl/s10_flat/2026-12-22_11-15-33_trot/model_499.pt)。下表是原版仿真记录，腿和轮的折算惯量分别为 0.006 和 0.002 kg·m²。以下命令使用当前回放参数评估旧权重，结果会有变化。
 
 ```bash
-.venv/bin/python evaluate.py --checkpoint logs/rsl_rl/s10_flat/2026-12-22_11-15-33_trot/model_499.pt
+.venv/bin/python scripts/evaluate.py --checkpoint logs/rsl_rl/s10_flat/2026-12-22_11-15-33_trot/model_499.pt
 ```
 
 下表速度单位为 m/s 和 rad/s，角度单位为度。数值保留三位小数。

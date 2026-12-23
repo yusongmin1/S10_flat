@@ -12,7 +12,7 @@ dependencies = ["mjlab==1.6.0", "rsl-rl-lib==5.4.2", "mujoco==3.11.0", "mujoco-w
 s10_flat = "s10_flat.register"
 
 [tool.setuptools]
-packages = ["s10_flat"]
+packages = ["s10_flat", "s10_flat.spin"]
 
 [tool.setuptools.package-data]
 s10_flat = ["assets/*.xml", "assets/meshes/*.STL"]
