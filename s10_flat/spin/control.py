@@ -10,11 +10,13 @@ STEPS = 952  # 11.424 s of 12 ms policy steps: head-first spin, then tail-first 
 SWAP = 448
 WHEEL_FEEDFORWARD = 0.155  # differential wheel command per rad/s of yaw rate
 WHEEL_Y = 0.181
-# Quad-spin stance near the yaw axis, per body pair (front, rear): wheel distance
-# from the base centre along x, abduction, leg-plane depth and wheel y. The front
-# calves pass above the rear tyres; the pairs are split laterally and keep 35 mm
-# to the other legs and the ground.
-LINE = ((0.10, -0.05, 0.2645, 0.1943), (0.09, 0.20, 0.2382, 0.1314))
+HIP_Y, HIP_TO_WHEEL_Y = 0.0574, 0.123791
+# Quad-spin stance with all wheel axles near the body y axis, so the yaw spin
+# rolls almost without side slip. Per body pair (front, rear): wheel distance
+# from the base centre along x and adduction (negative splays outwards). The
+# front pair splays out to y 0.243 m, the rear pair tucks in to y 0.095 m; 26 mm
+# remain between legs and to the ground.
+LINE = ((0.02, -0.225), (0.02, 0.35))
 
 
 def smooth(x):
@@ -99,13 +101,27 @@ class Spin(ActionTerm):
         # Quad spin before the pitch-up and from the end of the pitch-down
         # through the swap, so the stance is continuous when the roles exchange.
         # It starts from the default pose, which is also the deployment idle pose.
-        self.line = smooth(t / 0.5) * (1 - smooth((t - 1.1) / 0.35)) + smooth(
-            (t - 5.01) / 0.36
-        )
+        # The narrow stance cannot hold pitch at rest, where the residuals fade
+        # out, so it follows the spin envelope.
+        self.line = (
+            smooth(t / 0.5) * (1 - smooth((t - 1.1) / 0.35))
+            + smooth((t - 5.01) / 0.36)
+        ) * smooth(self.envelope / 0.7)
         line = self.raw.new_tensor(LINE)
-        role = torch.where((self.side > 0)[:, None, None], line, line.flip(0))
-        role = self.line[:, None, None] * (role - role.new_tensor([0.122, 0, 0.258, WHEEL_Y]))
-        self.reach = WHEEL_Y + role[:, :, 3]
+        line = torch.where((self.side > 0)[:, None, None], line, line.flip(0))
+        # Splay sideways before moving along x: a direct blend passes the
+        # inner tyres through the outer calves.
+        ab = smooth(self.line / 0.5)[:, None] * line[:, :, 1]
+        depth = (0.258 - HIP_TO_WHEEL_Y * ab.sin()) / ab.cos()
+        role = torch.stack(
+            (
+                smooth((self.line - 0.4) / 0.6)[:, None] * (line[:, :, 0] - 0.122),
+                ab,
+                depth - 0.258,
+            ),
+            2,
+        )
+        self.reach = HIP_Y + HIP_TO_WHEEL_Y * ab.cos() - depth * ab.sin()
         p = self.p
         x = -0.122 + 0.165 * smooth(p / 0.33) - role[:, 1, 0]
         h = self.height - 0.081 + role[:, 1, 2]

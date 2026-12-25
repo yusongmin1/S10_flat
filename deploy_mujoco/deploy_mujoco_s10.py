@@ -1,11 +1,12 @@
-"""S10 walk-these-ways MuJoCo Sim2Sim with joystick / keyboard velocity commands.
+"""S10 / Go2W walk-these-ways MuJoCo Sim2Sim with joystick / keyboard velocity commands.
 
 Numpy port of ``s10_flat/wtw.py``: leg targets are the default pose plus static
 gravity compensation and scaled actions, wheel speeds are the commanded rolling
 speed plus scaled actions, and a trot clock is appended to the observation. CPU
 MuJoCo applies the same PD laws as the mjlab position / velocity actuators.
-Scene building, input handling and the viewer helpers are shared with the spin
-Sim2Sim.
+The robot (joint names, armature, limits, wheel geometry) comes from the config:
+``s10_wtw.yaml`` or ``go2w_wtw.yaml``. Scene building, input handling and the
+viewer helpers are shared with the spin Sim2Sim.
 """
 import argparse
 import os
@@ -30,12 +31,21 @@ from mujoco_render_utils import MujocoRenderUtils  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG_DIR = Path(__file__).resolve().parent / "configs"
-LEGS = ("fl", "fr", "hl", "hr")
-LEG_JOINTS = tuple(f"{leg}_{axis}_joint" for leg in LEGS for axis in ("hipx", "hipy", "knee"))
-WHEEL_JOINTS = tuple(f"{leg}_wheel_joint" for leg in LEGS)
-# Entity joint order used by the joint velocity observation: per leg hipx, hipy, knee, wheel.
-ALL_JOINTS = tuple(f"{leg}_{axis}_joint" for leg in LEGS for axis in ("hipx", "hipy", "knee", "wheel"))
-RADIUS = .081
+
+
+def joint_names(cfg):
+    """Policy-order leg and wheel joints, and the entity order used by the joint velocity
+    observation (per leg: leg axes, then wheel). Defaults are the S10 names."""
+    legs = cfg.get("legs", ("fl", "fr", "hl", "hr"))
+    axes = cfg.get("leg_axes", ("hipx", "hipy", "knee"))
+    return (tuple(f"{leg}_{axis}_joint" for leg in legs for axis in axes),
+            tuple(f"{leg}_wheel_joint" for leg in legs),
+            tuple(f"{leg}_{axis}_joint" for leg in legs for axis in (*axes, "wheel")))
+
+
+def per_joint(value, name):
+    """A scalar, or a mapping from joint axis (``FL_calf_joint`` -> ``calf``) to value."""
+    return value[name.split("_")[1]] if isinstance(value, dict) else value
 
 
 def resolve(path):
@@ -57,13 +67,24 @@ def resolve_policy(path, task):
 
 
 def build_model(cfg):
-    """S10.xml has no floor, light or motors. Add them like the mjlab plane scene."""
+    """The robot MJCF has no floor, light or motors. Add them like the mjlab plane scene."""
     spec = mujoco.MjSpec.from_file(str(resolve(cfg["xml_path"])))
+    # mjlab replaces MJCF actuators and sensors with its own.
+    for element in (*spec.actuators, *spec.sensors):
+        spec.delete(element)
     if cfg.get("self_collision", False):
         for geom in spec.geoms:
             if geom.contype == 1:
                 geom.conaffinity = 1
                 geom.solref[0] = cfg["collision_solref"]
+    if cfg.get("ground_only_collision", False):
+        for geom in spec.geoms:
+            if geom.contype or geom.conaffinity:
+                geom.contype, geom.conaffinity = 1, 0
+    for name in cfg.get("wheel_geoms", ()):
+        geom = spec.geom(name)
+        geom.friction[0] = cfg["wheel_friction"]
+        geom.solimp[:3] = cfg["wheel_solimp"]
     spec.add_texture(name="groundplane", type=mujoco.mjtTexture.mjTEXTURE_2D,
                      builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER,
                      mark=mujoco.mjtMark.mjMARK_EDGE, rgb1=[.2, .3, .4], rgb2=[.1, .2, .3],
@@ -75,9 +96,10 @@ def build_model(cfg):
                             size=[0, 0, .01], material="groundplane")
     light = spec.worldbody.add_light(name="sun", pos=[0, 0, 1.5])
     light.type = mujoco.mjtLightType.mjLIGHT_DIRECTIONAL
-    for name in ALL_JOINTS:
-        spec.joint(name).armature = cfg["armature"]
-        limit = cfg["wheel_torque_limit"] if "wheel" in name else cfg["leg_torque_limit"]
+    for name in joint_names(cfg)[2]:
+        spec.joint(name).armature = per_joint(cfg["armature"], name)
+        limit = per_joint(cfg["wheel_torque_limit"] if "wheel" in name else cfg["leg_torque_limit"],
+                          name)
         spec.add_actuator(name=name.replace("_joint", "_motor"), target=name,
                           trntype=mujoco.mjtTrn.mjTRN_JOINT,
                           ctrllimited=True, ctrlrange=[-limit, limit])
@@ -92,8 +114,10 @@ def build_model(cfg):
     return m
 
 
-def joint_index(m):
+def joint_index(m, cfg=None):
     """qpos / dof addresses and motor ids in policy order (fl, fr, hl, hr)."""
+    leg_joints, wheel_joints, all_joints = joint_names(cfg or {})
+
     def ids(names):
         j = [mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, n) for n in names]
         return m.jnt_qposadr[j], m.jnt_dofadr[j]
@@ -102,10 +126,10 @@ def joint_index(m):
         return np.array([mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR,
                                            n.replace("_joint", "_motor")) for n in names])
 
-    leg_q, leg_dq = ids(LEG_JOINTS)
-    wheel_q, wheel_dq = ids(WHEEL_JOINTS)
+    leg_q, leg_dq = ids(leg_joints)
+    wheel_q, wheel_dq = ids(wheel_joints)
     return dict(leg_q=leg_q, leg_dq=leg_dq, wheel_q=wheel_q, wheel_dq=wheel_dq,
-                all_dq=ids(ALL_JOINTS)[1], leg_act=act(LEG_JOINTS), wheel_act=act(WHEEL_JOINTS))
+                all_dq=ids(all_joints)[1], leg_act=act(leg_joints), wheel_act=act(wheel_joints))
 
 
 def setup_camera(viewer, cfg, body_id):
@@ -119,17 +143,20 @@ def setup_camera(viewer, cfg, body_id):
 class GaitController:
     """Numpy port of ``s10_flat.wtw.GaitDrive`` for one robot."""
 
-    frequency, stance, wheel_scale = 2., .5, 2.
+    stance, wheel_scale = .5, 2.
 
-    def __init__(self, default_angles, kp, dt):
+    def __init__(self, cfg, dt):
         self.dt = dt
+        self.frequency = cfg["gait_frequency"]
         self.offset = np.array([0., .5, .5, 0.])
         self.left = np.array([1., -1., 1., -1.])
         self.scale = np.array([.125, .25, .25] * 4)
         self.rate = np.array([3., 1.8, 4.]) * dt
-        self.bias = np.array([4.25, -2.40, -4.82, -2.71, -1.83, -3.37,
-                              4.26, 2.41, 4.82, -2.72, 1.83, 3.38]) / kp
-        self.neutral = np.asarray(default_angles, dtype=np.float64)
+        self.bias = np.array(cfg["standing_torque"], dtype=np.float64) / cfg["leg_kp"]
+        self.neutral = np.array(cfg["default_angles"], dtype=np.float64)
+        self.wheel_axis = cfg["wheel_axis"]
+        self.half_track = cfg["half_track"]
+        self.radius = cfg["wheel_radius"]
         self.reset()
 
     def reset(self):
@@ -144,7 +171,8 @@ class GaitController:
         self.stepping = float(cmd[1] != 0 or cmd[2] != 0)
         self.speed += np.clip(cmd - self.speed, -self.rate, self.rate)
         vx, _, wz = self.speed
-        roll = -(vx - wz * self.left * .181191) / RADIUS
+        # A joint rate of the same sign as the axis drives the robot forward.
+        roll = self.wheel_axis * (vx - wz * self.left * self.half_track) / self.radius
         self.wheel_target = roll + self.wheel_scale * actions[12:]
         self.leg_target = self.neutral + self.bias + self.scale * actions[:12]
         self.phase = ((self.phase + self.dt * self.frequency) % 1) * self.stepping
@@ -326,7 +354,7 @@ def joystick_test():
         print()
 
 
-class S10Deploy:
+class WtwDeploy:
     def __init__(self, args):
         with open(resolve_config(args.config_file)) as f:
             self.cfg = cfg = yaml.safe_load(f)
@@ -335,23 +363,26 @@ class S10Deploy:
         self.decimation = cfg["control_decimation"]
         self.default_angles = np.array(cfg["default_angles"], dtype=np.float64)
         self.kp, self.kd = cfg["leg_kp"], cfg["leg_kd"]
-        self.leg_limit, self.wheel_limit = cfg["leg_torque_limit"], cfg["wheel_torque_limit"]
+        leg_joints = joint_names(cfg)[0]
+        self.leg_limit = np.array([per_joint(cfg["leg_torque_limit"], n) for n in leg_joints])
+        self.wheel_limit = cfg["wheel_torque_limit"]
         self.wheel_kv = cfg["wheel_kv"]
         self.clip_actions = cfg["clip_actions"]
 
         self.m = build_model(cfg)
         self.d = mujoco.MjData(self.m)
-        self.__dict__.update(joint_index(self.m))
+        self.__dict__.update(joint_index(self.m, cfg))
+        self.wheel_servo()
 
-        policy_path = resolve_policy(args.policy or cfg.get("policy_path"), "wtw")
+        policy_path = resolve_policy(args.policy or cfg.get("policy_path"), cfg.get("task", "wtw"))
         print(f"policy: {policy_path}")
         self.policy = ort.InferenceSession(str(policy_path), providers=["CPUExecutionProvider"])
         self.input_name = self.policy.get_inputs()[0].name
         num_obs = self.policy.get_inputs()[0].shape[1]
         if num_obs != 57:
-            raise ValueError(f"Policy expects {num_obs} observations, S10 WTW uses 57")
+            raise ValueError(f"Policy expects {num_obs} observations, wtw uses 57")
 
-        self.controller = GaitController(self.default_angles, self.kp, self.dt * self.decimation)
+        self.controller = GaitController(cfg, self.dt * self.decimation)
         self.action = np.zeros(16, dtype=np.float32)
         self.render_utils = MujocoRenderUtils(
             self.m,
@@ -404,12 +435,28 @@ class S10Deploy:
         )).astype(np.float32)[None]
 
     # ---------------- actuation ----------------
+    def wheel_servo(self):
+        """Wheel velocity servos as in mjlab: ctrl is the target speed, force = kv (ctrl - qvel).
+
+        MuJoCo integrates the kv damping implicitly. An explicit kv (target - qvel) torque
+        is unstable once kv * dt exceeds twice the wheel inertia (Go2W: 2 * .005 > 2 * .0032)
+        and chatters between the torque limits while a wheel is in the air.
+        """
+        m = self.m
+        for i in self.wheel_act:
+            m.actuator_gaintype[i] = mujoco.mjtGain.mjGAIN_FIXED
+            m.actuator_biastype[i] = mujoco.mjtBias.mjBIAS_AFFINE
+            m.actuator_gainprm[i, 0] = self.wheel_kv
+            m.actuator_biasprm[i, :3] = (0., 0., -self.wheel_kv)
+            m.actuator_ctrllimited[i] = 0
+            m.actuator_forcelimited[i] = 1
+            m.actuator_forcerange[i] = (-self.wheel_limit, self.wheel_limit)
+
     def apply_pd(self):
         tau_leg = self.kp * (self.controller.leg_target - self.d.qpos[self.leg_q]) \
             - self.kd * self.d.qvel[self.leg_dq]
-        tau_wheel = self.wheel_kv * (self.controller.wheel_target - self.d.qvel[self.wheel_dq])
         self.d.ctrl[self.leg_act] = np.clip(tau_leg, -self.leg_limit, self.leg_limit)
-        self.d.ctrl[self.wheel_act] = np.clip(tau_wheel, -self.wheel_limit, self.wheel_limit)
+        self.d.ctrl[self.wheel_act] = self.controller.wheel_target
 
     def control_step(self, cmd):
         obs = self.observation(cmd)
@@ -503,7 +550,7 @@ def main():
 
     if args.joystick_test:
         return joystick_test()
-    deploy = S10Deploy(args)
+    deploy = WtwDeploy(args)
     if args.headless:
         cmds = args.cmd or [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, .3, 0], [0, -.3, 0],
                             [0, 0, .8], [0, 0, -.8], [.8, .25, .6]]

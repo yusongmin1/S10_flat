@@ -1,7 +1,7 @@
 """Go2 stand training randomization adapted to the position and velocity drives.
 
-S10 and M20 sample armature absolutely. Go2W scales its reflected rotor
-inertias, which differ by joint.
+All joints sample armature from ARMATURE_RANGE, except the Go2W legs, which
+keep their measured rotor inertias.
 """
 from math import log
 

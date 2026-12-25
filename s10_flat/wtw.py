@@ -175,7 +175,7 @@ def observations(actor, play, joints=JOINTS):
 def make_wtw(play=False):
     cfg = make_env(play)
     cfg.scene.sensors = (wheel_contacts(),)
-    cfg.actions = {"drive": GaitDriveCfg(entity_name="robot")}
+    cfg.actions = {"drive": GaitDriveCfg(entity_name="robot", frequency=1.5)}
     cfg.observations = {"actor": observations(True, play), "critic": observations(False, play)}
     rewards = cfg.rewards
     for name in ("contact_pattern", "slip"):

@@ -21,7 +21,7 @@ scripts/train.sh --task single
 | --- | --- |
 | `s10_flat/` | mjlab 任务包：`wtw.py` 平地行走、`go2w.py` Go2W 平地行走、`climb.py` M20 高台、`spin/` 下的双腿、单腿和连续回旋 |
 | `scripts/` | 训练、回放和评估脚本 |
-| `deploy_mujoco/` | CPU MuJoCo Sim2Sim：wtw 和回旋 |
+| `deploy_mujoco/` | CPU MuJoCo Sim2Sim：S10 / Go2W wtw 和回旋 |
 | `tests/` | 测试 |
 | `docs/` | 回旋和高台任务说明 |
 | `pyproject.toml` | 包构建配置与依赖 |
@@ -70,7 +70,7 @@ scripts/train.sh --agent.resume True --agent.max-iterations 1000
 
 ### 步态时钟
 
-`vy` 或 `wz` 非零时启用对角小跑排程：左前与右后同相，右前与左后错开半周期，步频 2 Hz，支撑占比 50%，摆动最高 5 cm。时钟只用于奖励和观测，不生成腿部目标。站立和纯纵向指令时时钟清零，四轮都应接地。步频、摆动高度和支撑占比在 `GaitDriveCfg` 的 `frequency`、`clearance` 和 `stance` 中调整。
+`vy` 或 `wz` 非零时启用对角小跑排程：左前与右后同相，右前与左后错开半周期，步频 1.5 Hz（Go2W 为 2 Hz），支撑占比 50%，摆动最高 5 cm。时钟只用于奖励和观测，不生成腿部目标。站立和纯纵向指令时时钟清零，四轮都应接地。步频、摆动高度和支撑占比在 `GaitDriveCfg` 的 `frequency`、`clearance` 和 `stance` 中调整，S10 的步频在 `make_wtw` 中设置。Sim2Sim 的步频在配置文件的 `gait_frequency` 中设置，需与训练一致。
 
 ### 观测
 
@@ -138,21 +138,21 @@ scripts/train.sh --task go2w
 
 | 项目 | Go2W | S10 |
 | --- | --- | --- |
-| 总质量 | 19.1 kg | 19.0 kg |
+| 总质量 | 19.5 kg | 19.0 kg |
 | 默认角（髋、大腿、小腿） | 0、0.8、−1.5 rad，四条腿相同，轮心基本在髋关节正下方 | 前后腿镜像 |
 | 站立高度 | 0.408 m | 0.384 m |
 | 轮半径、半轮距 | 0.086 m、0.193 m | 0.081 m、0.181 m |
 | 轮轴方向 | +Y，正转前进 | −Y，反转前进 |
 | 腿部 PD | Kp 60、Kd 1.5；限幅髋和大腿 23.7 N·m，小腿 45.43 N·m | Kp 60、Kd 1.5 |
 | 轮速增益 | Kv 2，限幅 23.7 N·m | Kv 0.5 |
-| 折算惯量 | 髋和大腿 0.0045、小腿 0.0165、轮 0.02 kg·m² | 0.002 kg·m² |
+| 折算惯量 | 髋和大腿 0.00448、小腿 0.01652（实测值，固定），轮 0.002 kg·m² | 0.002 kg·m² |
 | 低位终止 | 基座低于 0.22 m | 0.21 m |
 
-模型来自 `blinkmimic-main/data/go2w_description/go2w.xml`，收录在 `s10_flat/assets/go2w/`。加载时删除 MJCF 自带的轮速执行器和传感器，由 mjlab 重新配置，机器人自碰撞关闭。重力补偿偏置按四轮只受竖直支撑力的静力学计算，髋关节约 ∓2.1 N·m、小腿约 5.2 N·m。
+几何和网格来自 `blinkmimic-main/data/go2w_description/go2w.xml`，收录在 `s10_flat/assets/go2w/`。小腿以下的质量按 `rl_sar_zoo-main/go2w_description/urdf/go2w_description.urdf` 修改：小腿 0.154 kg；轮毂电机定子 0.646 kg 作为 `*_foot_motor` 固定在小腿末端，不参与转动；只有 0.52 kg 的轮子（绕轮轴惯量 0.0012 kg·m²）随轮关节转动。总质量与 URDF 一致。加载时删除 MJCF 自带的轮速执行器和传感器，由 mjlab 重新配置，机器人自碰撞关闭。重力补偿偏置按四轮只受竖直支撑力的静力学计算，髋关节约 ∓2.1 N·m、小腿约 5.2 N·m。
 
 腿部 Kp 不能用 Go2 常见的 20–40：轮子可以自由滚动，腿在水平方向只靠关节刚度支撑。零动作、以 1 m/s 前进时，Kp 25–40 的机身会逐渐抬头塌到约 −34° 俯仰，Kp 50 起才能稳定滚行。
 
-随机化与 S10 只有两处不同：连杆质量随机化作用在 `hip`、`thigh`、`calf` 连杆上；Go2W 各关节的折算惯量差别较大，所以不像 S10 那样统一采样 0.001–0.003，而是各自乘 0.5–1.5，相对幅度与 S10 相同。
+随机化与 S10 只有两处不同：连杆质量随机化作用在 `hip`、`thigh`、`calf` 和 `foot_motor` 上；腿部折算惯量是实测值，不做随机化，只有轮子按 S10 的 0.001–0.003 kg·m² 采样。
 
 ## MuJoCo Sim2Sim
 
@@ -160,7 +160,7 @@ scripts/train.sh --task go2w
 
 ### S10 wtw（摇杆控制）
 
-`deploy_mujoco_s10.py` 把 `wtw.py` 的动作换算和步态时钟移植为 numpy，按 200 Hz 计算腿部 PD 力矩和轮速反馈力矩。物理参数与回放一致，在 `deploy_mujoco/configs/s10_wtw.yaml` 中设置。
+`deploy_mujoco_s10.py` 把 `wtw.py` 的动作换算和步态时钟移植为 numpy，按 200 Hz 计算腿部 PD 力矩。轮子和 mjlab 一样使用 MuJoCo 速度伺服，由隐式积分处理 Kv 阻尼。Go2W 的轮子转动惯量只有约 0.0032 kg·m²，若改为每步显式计算 `Kv·(目标 − 实际)` 力矩会不稳定，轮子悬空时会在力矩上限之间来回跳。物理参数与回放一致，在 `deploy_mujoco/configs/s10_wtw.yaml` 中设置。
 
 ```bash
 # 窗口运行，默认加载 logs/rsl_rl/s10_wtw 下最近的 model_*.pt，首次运行时在旁边导出同名 .onnx
@@ -178,6 +178,18 @@ scripts/train.sh --task go2w
 
 第 9999 轮权重在 CPU MuJoCo 中的无窗口结果与 mjlab 一致，例如横移 0.3 m/s 实测 0.322（mjlab 0.312），原地转 0.8 rad/s 实测 0.804（mjlab 0.802），组合指令 (0.8, 0.25, 0.6) 实测 (0.794, 0.282, 0.607)。
 
+### Go2W wtw（摇杆控制）
+
+同一个脚本，换用 `deploy_mujoco/configs/go2w_wtw.yaml`。机器人相关的差异都写在配置里：关节名（`FL/FR/RL/RR` × `hip/thigh/calf`）、默认姿态、按关节设置的惯量和力矩上限（小腿 45.43 N·m）、重力补偿力矩、轮轴方向（+1）、轮半径和半轮距。与 `go2w.py` 一样，加载时删除 MJCF 自带的轮速执行器和传感器，机器人几何体只与地面碰撞，轮子摩擦 0.6，并保留 MJCF 的关节阻尼 0.1 和摩擦损耗 0.2。编译后的模型与 mjlab 回放场景逐项一致（关节、碰撞几何体、质量）。手柄和键盘操作与 S10 相同。
+
+```bash
+# 默认加载 logs/rsl_rl/go2w_wtw 下最近的 model_*.pt
+.venv/bin/python deploy_mujoco/deploy_mujoco_s10.py -c go2w_wtw.yaml
+.venv/bin/python deploy_mujoco/deploy_mujoco_s10.py -c go2w_wtw.yaml --headless --policy logs/rsl_rl/go2w_wtw/<运行目录>/model_2900.pt
+```
+
+配置中的惯量与当前 `go2w.py` 相同（腿部实测值 0.00448 / 0.01652，轮子 0.002）。`2026-12-25_12-14` 之前的运行用的是腿部计算值和轮子 0.02，严格复现时改 `armature`。`2026-12-25_11-52-21/model_2900` 在 CPU MuJoCo 中的无窗口结果与 mjlab 一致：横移 0.3 m/s 实测 0.313（mjlab 0.315），原地转 0.8 rad/s 实测 0.812（mjlab 0.807），组合指令 (0.8, 0.25, 0.6) 实测 (0.799, 0.253, 0.619)（mjlab (0.808, 0.255, 0.619)）。
+
 ### 托马斯回旋 Sim2Sim
 
 `deploy_mujoco/deploy_mujoco_spin.py` 运行双腿和单腿回旋。`spin/control.py` 的时序参考与动作混合、`spin/mdp.py` 的 61 维观测和终止条件已移植为 numpy。物理设置与训练相同（4 ms 欧拉积分、12 ms 策略步、开启自碰撞、腿部 PD 220/4.5），在 `configs/spin_double.yaml` 和 `configs/spin_single.yaml` 中设置。每次从静止开始，完整执行 952 步序列。
@@ -193,16 +205,40 @@ scripts/train.sh --task go2w
 
 手柄 A 开始、B 中止、X 切换方向、LB/RB 调峰值转速（每次 0.05 rad/s，限制在训练范围：双腿 4.0–4.4、单腿 4.7–5.1）。键盘 Enter 开始、Home 中止、左/右方向键选正/反转、上/下方向键调转速。方向和转速在下一次开始时生效。运行中终端打印步数、仰角与参考、偏航角速度与参考、累计圈数；结束或提前终止时输出与 `evaluate_spin.py` 相同字段的指标（终止时附原因）。
 
-CPU MuJoCo 与 mjlab（MuJoCo-Warp）在第 1499 轮权重上的对比：
+CPU MuJoCo 与 mjlab（MuJoCo-Warp）在共线站姿第 1499 轮权重（`2026-12-25_14-44-26_collinear_fade`）上的对比：
 
 | 任务 | 方向 | 引擎 | 后轮支撑达标 | 前轮支撑达标 | 圈数 | 最大水平偏移 |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
-| 双腿 | 正 | CPU / Warp | 100% / 100% | 98.3% / 99.0% | 6.41 / 6.40 | 0.25 / 0.28 m |
-| 双腿 | 反 | CPU / Warp | 98.7% / 98.0% | 100% / 100% | 6.38 / 6.38 | 0.27 / 0.27 m |
-| 单腿 | 正 | CPU / Warp | 100% / 100% | 100% / 100% | 7.52 / 7.51 | 0.68 / 0.75 m |
-| 单腿 | 反 | CPU / Warp | 100% / 100% | 100% / 100% | 7.56 / 7.56 | 0.61 / 0.58 m |
+| 双腿 | 正 | CPU / Warp | 100% / 100% | 100% / 100% | 6.58 / 6.58 | 0.16 / 0.20 m |
+| 双腿 | 反 | CPU / Warp | 100% / 100% | 100% / 100% | 6.59 / 6.60 | 0.15 / 0.16 m |
+| 单腿 | 正 | CPU / Warp | 100% / 100% | 100% / 100% | 7.76 / 7.79 | 0.47 / 0.43 m |
+| 单腿 | 反 | CPU / Warp | 100% / 100% | 100% / 100% | 7.76 / 7.74 | 0.75 / 0.74 m |
+
+共线站姿与旧权重不兼容：`2026-12-24_*` 的旧权重需检出旧版 `spin/control.py` 和 `deploy_mujoco_spin.py` 回放。
 
 `play.py` 启动时会在权重旁导出同名 `.onnx`（已是最新则跳过）。也可以单独导出：`.venv/bin/python deploy_mujoco/export_onnx.py --task double --checkpoint <路径>`。
+
+## Go2W rl_sar 部署
+
+Go2W wtw 策略用 `~/Downloads/rl_sar-main`（C++，onnxruntime）在 MuJoCo 和实机上运行。机器人 `go2w` 的 `base.yaml` 中 `rl_config: wtw` 选择 `policy/go2w/wtw/`，其中 `policy.onnx` 为 `go2w_wtw/2026-12-25_12-26-55_urdf_mass/model_7700.onnx`。换权重时把新的 `model_*.onnx` 覆盖到该文件。
+
+- `library/core/wtw_gait/wtw_gait.hpp` 把 `deploy_mujoco_s10.py` 的 `GaitController` 移植为 C++：动作换算、重力补偿、滚动轮速、指令平滑和步态时钟。`config.yaml` 中的 `wtw_gait` 块启用它，观测项为 `wtw/commands`、`wtw/leg_pos`、`wtw/joint_vel`、`wtw/clock`。摇杆量乘 `command_scale (1.0, 0.45, 1.2)` 后限幅到训练范围，小于 0.05 的轴量视为零。
+- 策略关节顺序为 FL、FR、RL、RR，SDK 和 MJCF 为 FR、FL、RR、RL，由 `joint_mapping` 换算。腿 Kp 60、Kd 1.5；轮子 kp 0、kd 2，以速度目标下发。
+- onnxruntime 1.20.1 按架构放在 `rl_sar-main/thirdparty/onnxruntime/{x86_64,aarch64}`，CMake 按 `CMAKE_SYSTEM_PROCESSOR` 选择，Jetson 上也启用。
+- MuJoCo 场景 `src/rl_sar_zoo/go2w_description/mjcf/scene_wtw.xml` 由本项目 `go2w.xml` 生成，物理参数与 `go2w_wtw.yaml` 一致（编译后质量、惯量、阻尼、惯量补偿、碰撞参数逐项相同）。`rl_sim_mujoco` 改为在每个物理步内用当前关节状态计算电机 PD（`mjcb_control`）。
+
+```bash
+cd ~/Downloads/rl_sar-main
+./build_go2w.sh                  # 只编译 Go2W：x86_64 编实机 + 仿真，aarch64 只编实机
+./build_go2w.sh --clean          # 删除 cmake_build 后重新编译
+./build_go2w.sh --real           # 只编实机 rl_real_go2
+./cmake_build/bin/rl_sim_mujoco go2w scene_wtw        # 仿真
+./cmake_build/bin/rl_real_go2 <网卡名> wheel           # 实机
+```
+
+键盘：`0` 起立，`1` 进入策略，W/S、A/D、Q/E 每次增减 0.1 个摇杆量，空格清零，`P` 进入阻尼模式。实机手柄 A 起立、RB+上 进入策略、LB+X 阻尼。
+
+C++ 与 Python Sim2Sim 逐步回放 200 个控制步，观测和动作的最大误差为 2e-6。关节状态无延迟时闭环跟踪与 Python 一致（±1 m/s 实测 0.994 / −0.995，横移 0.3 实测 0.319，转向 0.8 实测 0.816）。观测滞后一个物理步（5 ms）时，滚行不受影响，但迈步跟踪变差：横移 0.3 实测 0.20，组合指令 (0.8, 0.25, 0.6) 的 vy 只有 0.06。训练没有随机化观测延迟，实机前应留意这一点。
 
 ## 训练随机化
 

@@ -21,7 +21,8 @@ STEPS = 952
 SWAP = 448
 WHEEL_FEEDFORWARD = .155
 WHEEL_Y = .181
-LINE = np.array([[.10, -.05, .2645, .1943], [.09, .20, .2382, .1314]])
+HIP_Y, HIP_TO_WHEEL_Y = .0574, .123791
+LINE = np.array([[.02, -.225], [.02, .35]])
 WHEEL_GEOMS = tuple(f"{leg}_wheel_collision0" for leg in ("fl", "fr", "hl", "hr"))
 WHEEL_BODIES = tuple(f"{leg}_wheel" for leg in ("fl", "fr", "hl", "hr"))
 
@@ -84,9 +85,13 @@ class SpinController:
         self.transfer = smooth((t - 1.94) / .53) - smooth((t - 4.03) / .53) if self.single else 0.
         self.lift = smooth((t - 2.29) / .35) - smooth((t - 3.86) / .35) if self.single else 0.
         self.lean = -.205 * self.transfer
-        line = smooth(t / .5) * (1 - smooth((t - 1.1) / .35)) + smooth((t - 5.01) / .36)
-        role = line * ((LINE if self.side > 0 else LINE[::-1]) - [.122, 0, .258, WHEEL_Y])
-        self.reach = WHEEL_Y + role[:, 3]
+        line = (smooth(t / .5) * (1 - smooth((t - 1.1) / .35))
+                + smooth((t - 5.01) / .36)) * smooth(self.envelope / .7)
+        target = LINE if self.side > 0 else LINE[::-1]
+        ab = smooth(line / .5) * target[:, 1]
+        depth = (.258 - HIP_TO_WHEEL_Y * np.sin(ab)) / np.cos(ab)
+        role = np.stack((smooth((line - .4) / .6) * (target[:, 0] - .122), ab, depth - .258), 1)
+        self.reach = HIP_Y + HIP_TO_WHEEL_Y * np.cos(ab) - depth * np.sin(ab)
         x = -.122 + .165 * smooth(p / .33) - role[1, 0]
         h = height - .081 + role[1, 2]
         self.height = height + .006 * self.transfer

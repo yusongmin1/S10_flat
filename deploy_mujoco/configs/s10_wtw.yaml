@@ -1,6 +1,7 @@
 # S10 walk-these-ways MuJoCo Sim2Sim. Relative paths are resolved from the project root.
 # policy_path: .onnx, or .pt (exported to a sibling .onnx on first run). Empty = latest
 # logs/rsl_rl/s10_wtw/*/model_*.pt.
+task: wtw
 policy_path: ""
 xml_path: s10_flat/assets/S10.xml
 
@@ -24,6 +25,14 @@ leg_torque_limit: 50.0
 wheel_kv: 0.5
 wheel_torque_limit: 14.0
 init_base_height: 0.38946
+# Gravity compensation (static torques with four-wheel support, policy order) and rolling.
+standing_torque: [4.25, -2.40, -4.82, -2.71, -1.83, -3.37,
+                  4.26, 2.41, 4.82, -2.72, 1.83, 3.38]
+wheel_axis: -1.0
+# Trot clock frequency (Hz), as GaitDriveCfg.frequency in wtw.make_wtw.
+gait_frequency: 1.5
+wheel_radius: 0.081
+half_track: 0.181191
 
 clip_actions: 3.0
 joint_vel_scale: 0.05

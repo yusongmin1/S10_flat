@@ -5,8 +5,8 @@ from mjlab.envs import ManagerBasedRlEnv
 from mjlab.tasks.registry import load_env_cfg
 
 from s10_flat import GO2W_TASK, rewards
-from s10_flat.go2w import HIP_ARMATURE, JOINTS, KNEE_ARMATURE, WHEEL_ARMATURE, WHEEL_GEOMS
-from s10_flat.robot import PLATFORMS
+from s10_flat.go2w import HIP_ARMATURE, JOINTS, KNEE_ARMATURE, WHEEL_GEOMS
+from s10_flat.robot import ARMATURE_RANGE, PLATFORMS
 
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
 
@@ -57,17 +57,17 @@ def test_training_randomization():
         default = env.sim.get_default_field
         varied(d.encoder_bias[:, drive.legs], -.01, .01)
         assert not d.encoder_bias[:, drive.wheels].any()
-        nominal = torch.tensor([HIP_ARMATURE, HIP_ARMATURE, KNEE_ARMATURE, WHEEL_ARMATURE] * 4,
-                               device=DEVICE)
         arm = m.dof_armature[:, idx.joint_v_adr]
-        varied(arm / nominal, .5, 1.5)
+        leg_arm = torch.tensor([HIP_ARMATURE, HIP_ARMATURE, KNEE_ARMATURE] * 4, device=DEVICE)
+        torch.testing.assert_close(arm[:, drive.legs], leg_arm.expand(64, -1))
+        varied(arm[:, drive.wheels], *ARMATURE_RANGE)
         wheels = idx.geom_ids[robot.find_geoms(WHEEL_GEOMS)[0]]
         friction = m.geom_friction[:, wheels, 0]
         varied(friction, .3, 1.2)
         torch.testing.assert_close(friction, friction[:, :1].expand_as(friction))
         base = idx.body_ids[robot.find_bodies("base_link")[0]]
-        links = idx.body_ids[robot.find_bodies(".*_(hip|thigh|calf)")[0]]
-        assert len(links) == 12
+        links = idx.body_ids[robot.find_bodies(".*_(hip|thigh|calf|foot_motor)")[0]]
+        assert len(links) == 16
         varied(m.body_mass[:, base] - default("body_mass")[base], -1., 1.)
         varied(m.body_ipos[:, base] - default("body_ipos")[base], -.03, .03)
         varied(m.body_mass[:, links] / default("body_mass")[links], .9, 1.1)

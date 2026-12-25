@@ -8,12 +8,13 @@ from pathlib import Path
 import mujoco
 from mjlab.actuator import BuiltinPositionActuatorCfg, BuiltinVelocityActuatorCfg
 from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
+from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.utils.spec_config import CollisionCfg
 
 from . import GO2W_EXPERIMENT
 from .config import legs
 from .randomization import training_events
-from .robot import PLATFORMS
+from .robot import NOMINAL_ARMATURE, PLATFORMS
 from .wtw import GaitDriveCfg, make_wtw, observations, wheel_contacts, wtw_runner
 
 LEGS = ("FL", "FR", "RL", "RR")
@@ -21,10 +22,9 @@ JOINTS = tuple(f"{leg}_{axis}_joint" for leg in LEGS for axis in ("hip", "thigh"
 WHEEL_JOINTS = tuple(f"{leg}_wheel_joint" for leg in LEGS)
 WHEELS = tuple(f"{leg}_wheel_link" for leg in LEGS)
 WHEEL_GEOMS = tuple(f"{leg}_wheel_collision" for leg in LEGS)
-# Reflected rotor inertia of the Go2 hip and knee gearboxes, and the MJCF wheel value.
-HIP_ARMATURE = .000111842 * 6.33**2
-KNEE_ARMATURE = .000111842 * (6.33 * 1.92)**2
-WHEEL_ARMATURE = .02
+# Measured reflected rotor inertia of hip/thigh and calf.
+HIP_ARMATURE = .00448
+KNEE_ARMATURE = .01652
 KNEE_LIMIT = 45.43
 
 
@@ -70,7 +70,7 @@ def robot(play=False):
                                            armature=KNEE_ARMATURE, delay_max_lag=delay),
                 BuiltinVelocityActuatorCfg(target_names_expr=WHEEL_JOINTS,
                                            damping=p.wheel_kv, effort_limit=p.wheel_limit,
-                                           armature=WHEEL_ARMATURE, delay_max_lag=delay),
+                                           armature=NOMINAL_ARMATURE, delay_max_lag=delay),
             )),
     )
 
@@ -87,9 +87,11 @@ def make_go2w(play=False):
     cfg.rewards["limits"].params["asset_cfg"] = legs(JOINTS)
     cfg.terminations["low"].params["minimum_height"] = .22
     if not play:
-        # Same events and ranges as S10. Armature scales by the S10 spread of +-50%.
-        cfg.events.update(training_events(JOINTS, WHEEL_GEOMS, ".*_(hip|thigh|calf)",
-                                          ((.5, 1.5), "scale")))
+        # Same events and ranges as S10. Leg armature is measured, so only the wheels
+        # sample the S10 armature range.
+        cfg.events.update(training_events(JOINTS, WHEEL_GEOMS, ".*_(hip|thigh|calf|foot_motor)"))
+        cfg.events["armature"].params["asset_cfg"] = SceneEntityCfg(
+            "robot", joint_names=WHEEL_JOINTS)
     return cfg
 
 
