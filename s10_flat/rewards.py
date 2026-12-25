@@ -1,7 +1,5 @@
 import torch
 
-from .robot import HEIGHT, RADIUS
-
 
 def drive(env):
     return env.action_manager.get_term("drive")
@@ -37,7 +35,7 @@ def leg_motion(env):
 def wheels(env):
     a = drive(env)
     v = env.scene["robot"].data.joint_vel[:, a.wheels]
-    error = (v - a.roll) * RADIUS
+    error = (v - a.roll) * a.platform.radius
     return torch.exp(-(error / .18).square()).mean(1) * (~a.stepping[:, 0])
 
 
@@ -48,16 +46,17 @@ def contact(env):
 def gait(env):
     a = drive(env)
     on = contact(env)
-    z = env.scene["robot"].data.body_link_pos_w[:, a.centers, 2] - RADIUS
+    z = env.scene["robot"].data.body_link_pos_w[:, a.centers, 2] - a.platform.radius
     lifted = (~on) * torch.exp(-((z - a.lift) / .022).square())
     return torch.where(a.lift > .006, lifted, on.float()).mean(1)
 
 
 def slip(env):
     # Tangential velocity at the bottom of a wheel: v_center + omega x (0,0,-r).
-    vel = env.scene["robot"].data.body_link_vel_w[:, drive(env).centers]
-    vx = vel[:, :, 0] - RADIUS * vel[:, :, 4]
-    vy = vel[:, :, 1] + RADIUS * vel[:, :, 3]
+    a = drive(env)
+    vel = env.scene["robot"].data.body_link_vel_w[:, a.centers]
+    vx = vel[:, :, 0] - a.platform.radius * vel[:, :, 4]
+    vy = vel[:, :, 1] + a.platform.radius * vel[:, :, 3]
     return ((vx.square() + vy.square()) * contact(env)).mean(1)
 
 
@@ -70,4 +69,4 @@ def wobble(env):
 
 
 def height(env):
-    return (env.scene["robot"].data.root_link_pos_w[:, 2] - HEIGHT).square()
+    return (env.scene["robot"].data.root_link_pos_w[:, 2] - drive(env).platform.height).square()

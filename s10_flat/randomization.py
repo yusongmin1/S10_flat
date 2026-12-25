@@ -1,4 +1,8 @@
-"""Go2 stand training randomization adapted to the S10 position and velocity drives."""
+"""Go2 stand training randomization adapted to the position and velocity drives.
+
+S10 and M20 sample armature absolutely. Go2W scales its reflected rotor
+inertias, which differ by joint.
+"""
 from math import log
 
 import torch
@@ -39,14 +43,16 @@ def randomize_motors(env, env_ids, kp_range, kd_range, torque_multiplier):
         model.actuator_biasprm[rows, ctrl, 2] = default("actuator_biasprm")[ctrl, 2] * kd
         limits = default("actuator_forcerange")[ctrl] * strength[..., None]
         model.actuator_forcerange[rows, ctrl] = limits
-        # S10.xml also clamps the net joint torque. Keep both limits in sync.
+        # Both MJCF models also clamp the net joint torque. Keep both limits in sync.
         model.jnt_actfrcrange[rows, joints] = limits
 
 
-def training_events():
+def training_events(joints=JOINTS, wheel_geoms=WHEEL_GEOMS, links=".*_(hipx|hipy|knee)",
+                    armature=(ARMATURE_RANGE, "abs")):
+    ranges, operation = armature
     return {
         "armature": Event(func=dr.joint_armature, mode="startup", params={
-            "ranges": ARMATURE_RANGE, "distribution": "uniform", "operation": "abs",
+            "ranges": ranges, "distribution": "uniform", "operation": operation,
             "shared_random": False}),
         "motors": Event(func=randomize_motors, mode="startup", params={
             "kp_range": (.9, 1.1), "kd_range": (.9, 1.1), "torque_multiplier": (.9, 1.1)}),
@@ -54,16 +60,16 @@ def training_events():
             "asset_cfg": SceneEntityCfg("robot", body_names=("base_link",)),
             "operation": "add", "ranges": (-1., 1.)}),
         "link_mass": Event(func=dr.body_mass, mode="startup", params={
-            "asset_cfg": SceneEntityCfg("robot", body_names=(".*_(hipx|hipy|knee)",)),
+            "asset_cfg": SceneEntityCfg("robot", body_names=(links,)),
             "operation": "scale", "ranges": (.9, 1.1)}),
         "foot_friction": Event(func=dr.geom_friction, mode="startup", params={
-            "asset_cfg": SceneEntityCfg("robot", geom_names=WHEEL_GEOMS),
+            "asset_cfg": SceneEntityCfg("robot", geom_names=wheel_geoms),
             "operation": "abs", "ranges": (.3, 1.2), "shared_random": True}),
         "encoder_bias": Event(func=dr.encoder_bias, mode="startup", params={
-            "asset_cfg": SceneEntityCfg("robot", joint_names=JOINTS), "bias_range": (-.01, .01)}),
+            "asset_cfg": SceneEntityCfg("robot", joint_names=joints), "bias_range": (-.01, .01)}),
         "trunk_com": Event(func=dr.body_com_offset, mode="startup", params={
             "asset_cfg": SceneEntityCfg("robot", body_names=("base_link",)), "operation": "add",
-            "ranges": {0: (-.025, .025), 1: (-.025, .025), 2: (-.025, .025)}}),
+            "ranges": {0: (-.03, .03), 1: (-.03, .03), 2: (-.03, .03)}}),
         "joint_reset": Event(func=mdp.reset_joints_by_offset, mode="reset", params={
             "position_range": (-.1, .1), "velocity_range": (0., 0.)}),
         "push": Event(func=mdp.push_by_setting_velocity, mode="interval",

@@ -1,0 +1,46 @@
+# S10 double-leg Thomas spin MuJoCo Sim2Sim. Same physics as s10_flat/spin/config.py.
+# policy_path: .onnx or .pt (exported to a sibling .onnx). Empty = latest
+# logs/rsl_rl/s10_spin_double/*/model_*.pt.
+policy_path: ""
+xml_path: s10_flat/assets/S10.xml
+single: false
+
+simulation_duration: 600000000.0
+# 250 Hz physics, 83.3 Hz policy (12 ms).
+simulation_dt: 0.004
+control_decimation: 3
+integrator: euler
+solver_iterations: 8
+solver_ls_iterations: 10
+impratio: 1.0
+armature: 0.003
+self_collision: true
+collision_solref: 0.012
+
+leg_kp: 220.0
+leg_kd: 4.5
+leg_torque_limit: 50.0
+wheel_kv: 0.5
+wheel_torque_limit: 14.0
+init_base_height: 0.342
+clip_actions: 2.5
+
+# Peak yaw rate (rad/s). Training samples speed +- 0.2 in both directions.
+speed: 4.2
+speed_range: [4.0, 4.4]
+speed_step: 0.05
+direction: 1
+
+use_joystick: true
+# A start, B abort, X flip direction, LB/RB speed -/+.
+joystick_buttons: {start: 0, abort: 1, flip: 2, speed_down: 4, speed_up: 5}
+# Keyboard (global, pynput): Enter start, Home abort, Left/Right direction +/-, Up/Down speed.
+
+auto_reset: true
+print_interval: 0.25
+
+camera_distance: 2.2
+camera_elevation: -15.0
+camera_azimuth: 120.0
+base_body_names: ["base_link"]
+foot_force_arrow_scale: 0.0004

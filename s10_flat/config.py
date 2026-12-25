@@ -17,8 +17,8 @@ from .randomization import training_events
 from .robot import JOINTS, robot, wheel_contacts
 
 
-def legs():
-    return SceneEntityCfg("robot", joint_names=JOINTS, preserve_order=True)
+def legs(joints=JOINTS):
+    return SceneEntityCfg("robot", joint_names=joints, preserve_order=True)
 
 
 def observations(actor, play):
@@ -34,9 +34,15 @@ def observations(actor, play):
     })
 
 
-def make_env(play=False):
+def make_env(play=False, model="S10"):
+    drive = DriveCfg(entity_name="robot", model=model)
+    if model == "M20":
+        drive.frequency, drive.clearance, drive.stance = 2., .045, .64
+        drive.forward_accel, drive.command_alpha = 2.5, .12
+        drive.support_scale = 1.15
+        drive.damping_feedforward = False
     cfg = ManagerBasedRlEnvCfg(
-        scene=SceneCfg(entities={"robot": robot(play)}, sensors=(wheel_contacts(),),
+        scene=SceneCfg(entities={"robot": robot(play, model)}, sensors=(wheel_contacts(),),
                        terrain=TerrainEntityCfg(terrain_type="plane"),
                        num_envs=1 if play else 2048, extent=2.),
         sim=SimulationCfg(nconmax=48, njmax=256, contact_sensor_maxmatch=64,
@@ -45,8 +51,8 @@ def make_env(play=False):
         decimation=4, episode_length_s=20.,
         viewer=ViewerConfig(origin_type=ViewerConfig.OriginType.ASSET_BODY,
                             entity_name="robot", body_name="base_link", distance=2.),
-        commands={"twist": TwistCfg(resampling_time_range=(3., 5.))},
-        actions={"drive": DriveCfg(entity_name="robot")},
+        commands={"twist": TwistCfg(model=model, resampling_time_range=(3., 5.))},
+        actions={"drive": drive},
         observations={"actor": observations(True, play), "critic": observations(False, play)},
         rewards={
             "track_xy": Reward(func=r.tracking, weight=4., params={"yaw": False}),
@@ -68,14 +74,14 @@ def make_env(play=False):
         terminations={
             "timeout": End(func=mdp.time_out, time_out=True),
             "tilt": End(func=mdp.bad_orientation, params={"limit_angle": .85}),
-            "low": End(func=mdp.root_height_below_minimum, params={"minimum_height": .21}),
+            "low": End(func=mdp.root_height_below_minimum, params={"minimum_height": .29 if model == "M20" else .21}),
         })
     if not play:
         cfg.events.update(training_events())
     return cfg
 
 
-def make_runner():
+def make_runner(experiment=EXPERIMENT):
     net = dict(hidden_dims=(256, 128, 128), activation="elu", obs_normalization=True)
     return RslRlOnPolicyRunnerCfg(
         actor=RslRlModelCfg(**net, distribution_cfg={
@@ -83,5 +89,5 @@ def make_runner():
             "std_range": (.05, .55)}),
         critic=RslRlModelCfg(**net),
         algorithm=RslRlPpoAlgorithmCfg(learning_rate=.0008, entropy_coef=.001),
-        experiment_name=EXPERIMENT, logger="tensorboard", upload_model=False,
+        experiment_name=experiment, logger="tensorboard", upload_model=False,
         clip_actions=3., save_interval=100, num_steps_per_env=24, max_iterations=3000)

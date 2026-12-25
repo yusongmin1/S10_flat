@@ -6,6 +6,7 @@ from mjlab.managers.command_manager import CommandTerm, CommandTermCfg
 
 @dataclass(kw_only=True)
 class TwistCfg(CommandTermCfg):
+    model: str = "S10"
     max_speed: tuple[float, float, float] = (1.5, .45, 1.2)
 
     def build(self, env):
@@ -47,7 +48,7 @@ class Twist(CommandTerm):
                 self.buf[index()] = self.buf.new_tensor([s.value for s in sliders])
 
     def create_gui(self, name, server, get_env_idx, on_change=None, request_action=None):
-        with server.gui.add_folder("S10"):
+        with server.gui.add_folder(self.cfg.model):
             enabled = server.gui.add_checkbox("Manual", initial_value=True)
             sliders = [server.gui.add_slider(label, min=-v, max=v, step=.05, initial_value=0.)
                        for label, v in zip(("vx", "vy", "yaw rate"), self.cfg.max_speed)]

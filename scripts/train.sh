@@ -2,15 +2,18 @@
 set -eu
 cd "$(dirname "$0")/.."
 export OMP_NUM_THREADS=4 MPLCONFIGDIR="$PWD/.cache/mpl" MJLAB_WARP_QUIET=1
-task=Mjlab-Velocity-Flat-DeepRobotics-S10
+task=Mjlab-Velocity-Flat-WTW-DeepRobotics-S10
 if [[ ${1:-} == --task ]]; then
     mode=$2
     shift 2
     case "$mode" in
-        flat) ;;
+        wtw) ;;
+        go2w) task=Mjlab-Velocity-Flat-WTW-Unitree-Go2W ;;
+        climb) task=Mjlab-Climb-DeepRobotics-M20 ;;
+        flare) task=Mjlab-Flare-Flat-DeepRobotics-S10 ;;
         double) task=Mjlab-Spin-Flat-DeepRobotics-S10 ;;
         single) task=Mjlab-SingleSpin-Flat-DeepRobotics-S10 ;;
-        *) echo "usage: scripts/train.sh --task flat|double|single" >&2; exit 2 ;;
+        *) echo "usage: scripts/train.sh --task wtw|go2w|climb|double|single|flare" >&2; exit 2 ;;
     esac
 fi
 exec .venv/bin/python -u -m mjlab.scripts.train "$task" "$@"

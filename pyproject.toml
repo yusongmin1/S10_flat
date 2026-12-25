@@ -15,4 +15,4 @@ s10_flat = "s10_flat.register"
 packages = ["s10_flat", "s10_flat.spin"]
 
 [tool.setuptools.package-data]
-s10_flat = ["assets/*.xml", "assets/meshes/*.STL"]
+s10_flat = ["assets/*.xml", "assets/meshes/*.STL", "assets/m20_meshes/*.STL"]

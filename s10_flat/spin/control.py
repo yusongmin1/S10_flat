@@ -9,6 +9,12 @@ from ..robot import WHEELS, JOINTS
 STEPS = 952  # 11.424 s of 12 ms policy steps: head-first spin, then tail-first spin.
 SWAP = 448
 WHEEL_FEEDFORWARD = 0.155  # differential wheel command per rad/s of yaw rate
+WHEEL_Y = 0.181
+# Quad-spin stance near the yaw axis, per body pair (front, rear): wheel distance
+# from the base centre along x, abduction, leg-plane depth and wheel y. The front
+# calves pass above the rear tyres; the pairs are split laterally and keep 35 mm
+# to the other legs and the ground.
+LINE = ((0.10, -0.05, 0.2645, 0.1943), (0.09, 0.20, 0.2382, 0.1314))
 
 
 def smooth(x):
@@ -90,18 +96,28 @@ class Spin(ActionTerm):
             else torch.zeros_like(t)
         )
         self.lean = -0.205 * self.transfer
+        # Quad spin before the pitch-up and from the end of the pitch-down
+        # through the swap, so the stance is continuous when the roles exchange.
+        # It starts from the default pose, which is also the deployment idle pose.
+        self.line = smooth(t / 0.5) * (1 - smooth((t - 1.1) / 0.35)) + smooth(
+            (t - 5.01) / 0.36
+        )
+        line = self.raw.new_tensor(LINE)
+        role = torch.where((self.side > 0)[:, None, None], line, line.flip(0))
+        role = self.line[:, None, None] * (role - role.new_tensor([0.122, 0, 0.258, WHEEL_Y]))
+        self.reach = WHEEL_Y + role[:, :, 3]
         p = self.p
-        x = -0.122 + 0.165 * smooth(p / 0.33)
-        h = self.height - 0.081
+        x = -0.122 + 0.165 * smooth(p / 0.33) - role[:, 1, 0]
+        h = self.height - 0.081 + role[:, 1, 2]
         self.height = self.height + 0.006 * self.transfer
         c, s = self.pitch.cos(), self.pitch.sin()
         front = ik(
-            -0.1057 + 0.08 * smooth(p / 0.28) + 0.065 * p,
-            0.258 - 0.064 * p,
+            -0.1057 + 0.08 * smooth(p / 0.28) + 0.065 * p + role[:, 0, 0],
+            0.258 - 0.064 * p + role[:, 0, 2],
             1,
-            -0.12 * p,
+            -0.12 * p + role[:, 0, 1],
         )
-        rear = ik(x * c - h * s + 0.2277, x * s + h * c, -1, torch.zeros_like(t))
+        rear = ik(x * c - h * s + 0.2277, x * s + h * c, -1, role[:, 1, 1])
         self.ref = torch.stack((front, front, rear, rear), 1)
         self.ref[:, 2:] += self.transfer[:, None, None] * self.shift
         self.ref[:, 3] += self.lift[:, None] * self.fold
@@ -139,8 +155,9 @@ class Spin(ActionTerm):
         self._entity.write_joint_state_to_sim(
             legs, torch.zeros_like(legs), self.legs, env_ids
         )
+        reach = self.reach.repeat_interleave(2, 1)
         spin = self.order(
-            (self.side * self.rate)[:, None] * self.left * (0.181 / 0.081)
+            (self.side * self.rate)[:, None] * self.left * reach / 0.081
         )[env_ids]
         self._entity.write_joint_state_to_sim(
             self._entity.data.default_joint_pos[env_ids][:, self.wheels],
@@ -167,7 +184,9 @@ class Spin(ActionTerm):
             (self.ref + self.scale * a[:, :, :3]) * self.sign
         ).flatten(1)
         wheel = a[:, :, 3]
-        diff = wheel[:, 1::2] + WHEEL_FEEDFORWARD * self.rate[:, None]
+        diff = wheel[:, 1::2] + WHEEL_FEEDFORWARD * self.rate[:, None] * (
+            self.reach / WHEEL_Y
+        )
         self.wheel_target = self.order(
             18
             * self.side[:, None]

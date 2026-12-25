@@ -1,8 +1,11 @@
-"""S10 Flat MuJoCo Sim2Sim with joystick / keyboard velocity commands.
+"""S10 walk-these-ways MuJoCo Sim2Sim with joystick / keyboard velocity commands.
 
-The policy outputs residuals. Leg targets and wheel speeds come from a numpy port of
-``s10_flat/control.py`` (diagonal trot reference, IK, gravity and support bias), and
-CPU MuJoCo applies the same PD laws as the mjlab position / velocity actuators.
+Numpy port of ``s10_flat/wtw.py``: leg targets are the default pose plus static
+gravity compensation and scaled actions, wheel speeds are the commanded rolling
+speed plus scaled actions, and a trot clock is appended to the observation. CPU
+MuJoCo applies the same PD laws as the mjlab position / velocity actuators.
+Scene building, input handling and the viewer helpers are shared with the spin
+Sim2Sim.
 """
 import argparse
 import os
@@ -47,65 +50,113 @@ def resolve_config(name):
     raise FileNotFoundError(f"Config file not found: {name}")
 
 
+def resolve_policy(path, task):
+    from export_onnx import ensure_onnx, latest_checkpoint
+
+    return ensure_onnx(resolve(path) if path else latest_checkpoint(task))
+
+
+def build_model(cfg):
+    """S10.xml has no floor, light or motors. Add them like the mjlab plane scene."""
+    spec = mujoco.MjSpec.from_file(str(resolve(cfg["xml_path"])))
+    if cfg.get("self_collision", False):
+        for geom in spec.geoms:
+            if geom.contype == 1:
+                geom.conaffinity = 1
+                geom.solref[0] = cfg["collision_solref"]
+    spec.add_texture(name="groundplane", type=mujoco.mjtTexture.mjTEXTURE_2D,
+                     builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER,
+                     mark=mujoco.mjtMark.mjMARK_EDGE, rgb1=[.2, .3, .4], rgb2=[.1, .2, .3],
+                     markrgb=[.8, .8, .8], width=300, height=300)
+    material = spec.add_material(name="groundplane", texuniform=True, texrepeat=[4, 4],
+                                 reflectance=.2)
+    material.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = "groundplane"
+    spec.worldbody.add_geom(name="terrain", type=mujoco.mjtGeom.mjGEOM_PLANE,
+                            size=[0, 0, .01], material="groundplane")
+    light = spec.worldbody.add_light(name="sun", pos=[0, 0, 1.5])
+    light.type = mujoco.mjtLightType.mjLIGHT_DIRECTIONAL
+    for name in ALL_JOINTS:
+        spec.joint(name).armature = cfg["armature"]
+        limit = cfg["wheel_torque_limit"] if "wheel" in name else cfg["leg_torque_limit"]
+        spec.add_actuator(name=name.replace("_joint", "_motor"), target=name,
+                          trntype=mujoco.mjtTrn.mjTRN_JOINT,
+                          ctrllimited=True, ctrlrange=[-limit, limit])
+    m = spec.compile()
+    m.opt.timestep = cfg["simulation_dt"]
+    m.opt.integrator = (mujoco.mjtIntegrator.mjINT_EULER if cfg.get("integrator") == "euler"
+                        else mujoco.mjtIntegrator.mjINT_IMPLICITFAST)
+    m.opt.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
+    m.opt.impratio = cfg["impratio"]
+    m.opt.iterations = cfg["solver_iterations"]
+    m.opt.ls_iterations = cfg["solver_ls_iterations"]
+    return m
+
+
+def joint_index(m):
+    """qpos / dof addresses and motor ids in policy order (fl, fr, hl, hr)."""
+    def ids(names):
+        j = [mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, n) for n in names]
+        return m.jnt_qposadr[j], m.jnt_dofadr[j]
+
+    def act(names):
+        return np.array([mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_ACTUATOR,
+                                           n.replace("_joint", "_motor")) for n in names])
+
+    leg_q, leg_dq = ids(LEG_JOINTS)
+    wheel_q, wheel_dq = ids(WHEEL_JOINTS)
+    return dict(leg_q=leg_q, leg_dq=leg_dq, wheel_q=wheel_q, wheel_dq=wheel_dq,
+                all_dq=ids(ALL_JOINTS)[1], leg_act=act(LEG_JOINTS), wheel_act=act(WHEEL_JOINTS))
+
+
+def setup_camera(viewer, cfg, body_id):
+    viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
+    viewer.cam.trackbodyid = body_id
+    viewer.cam.distance = cfg["camera_distance"]
+    viewer.cam.elevation = cfg["camera_elevation"]
+    viewer.cam.azimuth = cfg["camera_azimuth"]
+
+
 class GaitController:
-    """Numpy port of ``s10_flat.control.Drive`` for one robot."""
+    """Numpy port of ``s10_flat.wtw.GaitDrive`` for one robot."""
 
-    frequency, clearance, stance = 2.5, .035, .52
+    frequency, stance, wheel_scale = 2., .5, 2.
 
-    def __init__(self, default_angles, kp, kd, dt):
-        self.dt, self.kp, self.kd = dt, kp, kd
+    def __init__(self, default_angles, kp, dt):
+        self.dt = dt
         self.offset = np.array([0., .5, .5, 0.])
-        self.front = np.array([1., 1., -1., -1.])
         self.left = np.array([1., -1., 1., -1.])
-        self.scale = np.array([.095, .16, .20] * 4)
+        self.scale = np.array([.125, .25, .25] * 4)
         self.rate = np.array([3., 1.8, 4.]) * dt
         self.bias = np.array([4.25, -2.40, -4.82, -2.71, -1.83, -3.37,
                               4.26, 2.41, 4.82, -2.72, 1.83, 3.38]) / kp
-        gravity = np.array([-2.28, .018, 1.30, 2.28, .018, 1.30,
-                            -2.28, -.018, -1.30, 2.28, -.018, -1.30])
-        self.support_bias = self.bias - gravity / kp
         self.neutral = np.asarray(default_angles, dtype=np.float64)
         self.reset()
 
     def reset(self):
         self.phase = 0.
+        self.stepping = 0.
         self.speed = np.zeros(3)
-        self.previous = self.neutral.copy()
         self.leg_target = self.neutral + self.bias
         self.wheel_target = np.zeros(4)
+        self._schedule()
 
     def process(self, actions, cmd):
-        stepping = float(cmd[1] != 0 or cmd[2] != 0)
+        self.stepping = float(cmd[1] != 0 or cmd[2] != 0)
         self.speed += np.clip(cmd - self.speed, -self.rate, self.rate)
-        vx, vy, wz = self.speed
+        vx, _, wz = self.speed
         roll = -(vx - wz * self.left * .181191) / RADIUS
-        self.wheel_target = roll + (3. if stepping else .65) * actions[12:]
-        self.phase = ((self.phase + self.dt * self.frequency) % 1) * stepping
-        phase = (self.phase + self.offset) % 1
-        swing = np.clip((phase - self.stance) / (1 - self.stance), 0., 1.)
-        lift = self.clearance * np.sin(np.pi * swing) ** 2 * stepping
-        travel = .5 * self.stance - phase + swing ** 2 * (3 - 2 * swing)
-        lateral = np.clip(vy + wz * .273564 * self.front, -.62, .62)
-        dy = travel * lateral / self.frequency * stepping
-        reference = self.ik(dy, lift)
-        load = np.clip(np.cos(2 * np.pi * (phase - .5 * self.stance)), -.75, .75) / .75
-        support = np.repeat(load * stepping, 3) * self.support_bias
-        delta = np.clip(reference - self.previous, -.16, .16)
-        damping = delta * (self.kd / (self.kp * self.dt)) * stepping
-        self.previous = reference
-        residual = (.68 if stepping else .15) * self.scale * actions[:12]
-        self.leg_target = reference + self.bias + support + damping + residual
+        self.wheel_target = roll + self.wheel_scale * actions[12:]
+        self.leg_target = self.neutral + self.bias + self.scale * actions[:12]
+        self.phase = ((self.phase + self.dt * self.frequency) % 1) * self.stepping
+        self._schedule()
 
-    def ik(self, dy, lift):
-        y0 = .123791 * self.left
-        y = y0 + dy
-        h = .30346257 - lift
-        depth = np.sqrt(np.maximum(h ** 2 + y ** 2 - y0 ** 2, .001))
-        hipx = np.arctan2(y0, depth) - np.arctan2(y, h)
-        x = .04586388 * self.front
-        knee = 2 * self.front * np.arccos(np.minimum(np.sqrt(x ** 2 + depth ** 2) / .36, .999))
-        hipy = np.arctan2(x, depth) - .5 * knee
-        return np.stack((hipx, hipy, knee), 1).reshape(-1)
+    def _schedule(self):
+        phase = (self.phase + self.offset) % 1
+        s = self.stance
+        self.feet = np.where(phase < s, .5 * phase / s, .5 + .5 * (phase - s) / (1 - s))
+
+    def clock(self):
+        return np.sin(2 * np.pi * self.feet) * self.stepping
 
 
 class CommandInput:
@@ -288,20 +339,19 @@ class S10Deploy:
         self.wheel_kv = cfg["wheel_kv"]
         self.clip_actions = cfg["clip_actions"]
 
-        self.m = self._build_model(resolve(cfg["xml_path"]))
+        self.m = build_model(cfg)
         self.d = mujoco.MjData(self.m)
-        self._index_joints()
+        self.__dict__.update(joint_index(self.m))
 
-        policy_path = self._resolve_policy(args.policy or cfg.get("policy_path"))
+        policy_path = resolve_policy(args.policy or cfg.get("policy_path"), "wtw")
         print(f"policy: {policy_path}")
         self.policy = ort.InferenceSession(str(policy_path), providers=["CPUExecutionProvider"])
         self.input_name = self.policy.get_inputs()[0].name
         num_obs = self.policy.get_inputs()[0].shape[1]
-        if num_obs != 53:
-            raise ValueError(f"Policy expects {num_obs} observations, S10 Flat uses 53")
+        if num_obs != 57:
+            raise ValueError(f"Policy expects {num_obs} observations, S10 WTW uses 57")
 
-        self.controller = GaitController(self.default_angles, self.kp, self.kd,
-                                         self.dt * self.decimation)
+        self.controller = GaitController(self.default_angles, self.kp, self.dt * self.decimation)
         self.action = np.zeros(16, dtype=np.float32)
         self.render_utils = MujocoRenderUtils(
             self.m,
@@ -314,63 +364,6 @@ class S10Deploy:
             foot_force_arrow_scale=cfg["foot_force_arrow_scale"],
         )
         self.reset()
-
-    def _build_model(self, xml_path):
-        """S10.xml has no floor, light or motors. Add them like the mjlab plane scene."""
-        spec = mujoco.MjSpec.from_file(str(xml_path))
-        spec.add_texture(name="groundplane", type=mujoco.mjtTexture.mjTEXTURE_2D,
-                         builtin=mujoco.mjtBuiltin.mjBUILTIN_CHECKER,
-                         mark=mujoco.mjtMark.mjMARK_EDGE, rgb1=[.2, .3, .4], rgb2=[.1, .2, .3],
-                         markrgb=[.8, .8, .8], width=300, height=300)
-        material = spec.add_material(name="groundplane", texuniform=True, texrepeat=[4, 4],
-                                     reflectance=.2)
-        material.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = "groundplane"
-        spec.worldbody.add_geom(name="terrain", type=mujoco.mjtGeom.mjGEOM_PLANE,
-                                size=[0, 0, .01], material="groundplane")
-        light = spec.worldbody.add_light(name="sun", pos=[0, 0, 1.5])
-        light.type = mujoco.mjtLightType.mjLIGHT_DIRECTIONAL
-        for name in ALL_JOINTS:
-            spec.joint(name).armature = self.cfg["armature"]
-            limit = self.wheel_limit if "wheel" in name else self.leg_limit
-            spec.add_actuator(name=name.replace("_joint", "_motor"), target=name,
-                              trntype=mujoco.mjtTrn.mjTRN_JOINT,
-                              ctrllimited=True, ctrlrange=[-limit, limit])
-        m = spec.compile()
-        m.opt.timestep = self.dt
-        m.opt.integrator = mujoco.mjtIntegrator.mjINT_IMPLICITFAST
-        m.opt.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
-        m.opt.impratio = self.cfg["impratio"]
-        m.opt.iterations = self.cfg["solver_iterations"]
-        m.opt.ls_iterations = self.cfg["solver_ls_iterations"]
-        return m
-
-    def _index_joints(self):
-        def ids(names):
-            j = [mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_JOINT, n) for n in names]
-            return self.m.jnt_qposadr[j], self.m.jnt_dofadr[j]
-
-        def act(names):
-            return np.array([mujoco.mj_name2id(self.m, mujoco.mjtObj.mjOBJ_ACTUATOR,
-                                               n.replace("_joint", "_motor")) for n in names])
-
-        self.leg_q, self.leg_dq = ids(LEG_JOINTS)
-        self.wheel_q, self.wheel_dq = ids(WHEEL_JOINTS)
-        self.all_dq = ids(ALL_JOINTS)[1]
-        self.leg_act, self.wheel_act = act(LEG_JOINTS), act(WHEEL_JOINTS)
-
-    @staticmethod
-    def _resolve_policy(path):
-        if not path:
-            from export_onnx import latest_checkpoint
-            path = latest_checkpoint()
-        path = resolve(path)
-        if path.suffix == ".pt":
-            onnx = path.with_suffix(".onnx")
-            if not onnx.exists() or onnx.stat().st_mtime < path.stat().st_mtime:
-                from export_onnx import export
-                export(path, onnx)
-            path = onnx
-        return path
 
     def reset(self):
         mujoco.mj_resetData(self.m, self.d)
@@ -407,6 +400,7 @@ class S10Deploy:
             self.d.qpos[self.leg_q] - self.default_angles,
             self.d.qvel[self.all_dq] * self.cfg["joint_vel_scale"],
             self.action,
+            self.controller.clock(),
         )).astype(np.float32)[None]
 
     # ---------------- actuation ----------------
@@ -426,15 +420,13 @@ class S10Deploy:
             self.apply_pd()
             mujoco.mj_step(self.m, self.d)
 
-    def fallen(self):
-        if not self.cfg["auto_reset"]:
-            return None
+    def fallen(self, tilt=True):
         if not (np.isfinite(self.d.qpos).all() and np.isfinite(self.d.qvel).all()):
             return "NaN/Inf"
         if np.abs(self.d.qvel[6:]).max() > self.cfg["diverge_reset_vel"]:
             return "joint velocity diverged"
         gravity, _ = self.gravity_b()
-        if np.arccos(np.clip(-gravity[2], -1, 1)) > self.cfg["reset_tilt"]:
+        if tilt and np.arccos(np.clip(-gravity[2], -1, 1)) > self.cfg["reset_tilt"]:
             return "tilted"
         return None
 
@@ -465,16 +457,12 @@ class S10Deploy:
         alpha = control_dt / max(self.cfg["print_interval"], control_dt)
         last_print = 0.
         with mujoco.viewer.launch_passive(self.m, self.d) as viewer:
-            viewer.cam.type = mujoco.mjtCamera.mjCAMERA_TRACKING
-            viewer.cam.trackbodyid = self.render_utils.base_body_id
-            viewer.cam.distance = self.cfg["camera_distance"]
-            viewer.cam.elevation = self.cfg["camera_elevation"]
-            viewer.cam.azimuth = self.cfg["camera_azimuth"]
+            setup_camera(viewer, self.cfg, self.render_utils.base_body_id)
             start = time.time()
             while viewer.is_running() and time.time() - start < self.cfg["simulation_duration"]:
                 tick = time.time()
                 cmd = commands.update().copy()
-                reason = self.fallen()
+                reason = self.fallen(tilt=self.cfg["auto_reset"])
                 if commands.reset_requested or reason:
                     print(f"[t={self.d.time:.2f}s] reset ({reason or 'requested'})")
                     commands.reset_requested = False
@@ -501,7 +489,7 @@ class S10Deploy:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("-c", "--config_file", default="s10_flat.yaml")
+    parser.add_argument("-c", "--config_file", default="s10_wtw.yaml")
     parser.add_argument("--policy", help=".onnx or .pt; default: config policy_path or latest checkpoint")
     parser.add_argument("--no_joystick", action="store_true")
     parser.add_argument("--no_keyboard", action="store_true")

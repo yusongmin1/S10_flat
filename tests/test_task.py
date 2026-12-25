@@ -3,8 +3,11 @@ import torch
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.tasks.registry import load_env_cfg
 
-from s10_flat import TASK, rewards
-from s10_flat.robot import RADIUS, WHEEL_GEOMS
+from s10_flat import WTW_TASK, rewards
+from s10_flat.robot import WHEEL_GEOMS
+
+DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
+OBS_DIM = 57
 
 
 def check_observations(env):
@@ -17,11 +20,13 @@ def check_observations(env):
 
     before = observe()
     for group in ("actor", "critic"):
-        assert before[group].shape == (env.num_envs, 53)
+        assert before[group].shape == (env.num_envs, OBS_DIM)
         torch.testing.assert_close(before[group][:, :3], cmd)
         torch.testing.assert_close(before[group][:, 9:21],
                                    (robot.joint_pos - robot.default_joint_pos)[:, drive.legs])
         torch.testing.assert_close(before[group][:, 21:37], robot.joint_vel * .05)
+        torch.testing.assert_close(before[group][:, 53:], (6.283185307179586 * drive.feet).sin()
+                                   * drive.stepping)
 
     # Change only the excluded signals. Recompute physics and both observation groups.
     position = robot.joint_pos.clone()
@@ -30,7 +35,6 @@ def check_observations(env):
     velocity = robot.root_link_vel_w.clone()
     velocity[:, :3] += .8
     robot.write_root_velocity(velocity)
-    drive.phase.fill_(.31)
     env.sim.forward()
     assert (robot.root_link_lin_vel_w > .7).all()
     assert (robot.joint_pos[:, drive.wheels] > 1.).all()
@@ -48,33 +52,36 @@ def check_modes(env):
         [0., 0., -.8], [.8, .25, .6], [0., 1e-6, 0.], [0., 0., 1e-6]])
     drive = rewards.drive(env)
     zero = torch.zeros_like(drive.raw)
-    lifts = []
+    desired, lifts = [], []
     for _ in range(60):
         obs, rew, done, timeout, _ = env.step(zero)
         assert not (done | timeout).any()
         assert torch.isfinite(rew).all() and torch.isfinite(obs["actor"]).all()
+        desired.append(drive.desired.clone())
         lifts.append(drive.lift.clone())
-    z = torch.stack(lifts)
-    assert not z[:, :3].any()
-    torch.testing.assert_close(z[:, 3:, 0], z[:, 3:, 3])
-    torch.testing.assert_close(z[:, 3:, 1], z[:, 3:, 2])
-    assert (z[:, 3:].amax(0) > .03).all()
+    p, z = torch.stack(desired), torch.stack(lifts)
+    # Standing and straight rolling: every wheel is scheduled to support, no clock.
+    assert (p[:, :3] == 1).all() and not z[:, :3].any()
+    assert not obs["actor"][:3, 53:].any()
+    # Stepping: diagonal pairs share the schedule, the pairs alternate.
+    torch.testing.assert_close(p[:, 3:, 0], p[:, 3:, 3])
+    torch.testing.assert_close(p[:, 3:, 1], p[:, 3:, 2])
+    assert (z[:, 3:].amax(0) > .045).all() and (z <= drive.cfg.clearance + 1e-6).all()
     assert not ((z[:, 3:, 0] > .001) & (z[:, 3:, 1] > .001)).any()
-    torch.testing.assert_close(drive.wheel_target[:3], -cmd.buf[:3, :1].expand(-1, 4) / RADIUS)
+    torch.testing.assert_close(drive.wheel_target[:3], -cmd.buf[:3, :1].expand(-1, 4) / drive.platform.radius)
     torch.testing.assert_close(rewards.velocity(env)[:3], cmd.buf[:3], atol=.025, rtol=0.)
     assert rewards.contact(env)[:3].all()
-    assert (drive.leg_target[:3] - drive.bias - drive.neutral[:3]).abs().max() < 1e-5
+    torch.testing.assert_close(drive.leg_target, drive.neutral + drive.bias)
     cmd.buf.zero_()
     for _ in range(20):
         env.step(zero)
-    assert not drive.lift.any() and not drive.wheel_target.any()
-    assert not drive.phase.any()
+    assert not drive.lift.any() and not drive.phase.any() and not drive.wheel_target.any()
 
 
 def test_task():
-    cfg = load_env_cfg(TASK, play=True)
+    cfg = load_env_cfg(WTW_TASK, play=True)
     cfg.scene.num_envs = 8
-    env = ManagerBasedRlEnv(cfg, device="cuda:0" if torch.cuda.is_available() else "cpu")
+    env = ManagerBasedRlEnv(cfg, device=DEVICE)
     try:
         env.reset()
         assert "startup" not in env.event_manager.available_modes
@@ -89,7 +96,7 @@ def test_task():
 
 
 def test_training_randomization():
-    cfg = load_env_cfg(TASK)
+    cfg = load_env_cfg(WTW_TASK)
     cfg.scene.num_envs = 64
     cfg.seed = 42
     assert cfg.events["push"].interval_range_s == (4., 6.)
@@ -104,14 +111,14 @@ def test_training_randomization():
         assert values.min() >= lo - 1e-6 and values.max() <= hi + 1e-6
         assert (values.std(dim=0) > 0).all()
 
-    env = ManagerBasedRlEnv(cfg, device="cuda:0" if torch.cuda.is_available() else "cpu")
+    env = ManagerBasedRlEnv(cfg, device=DEVICE)
     try:
         obs, _ = env.reset()
         robot = env.scene["robot"]
         d, idx, m = robot.data, robot.indexing, env.sim.model
         drive = rewards.drive(env)
         default = env.sim.get_default_field
-        assert obs["actor"].shape == obs["critic"].shape == (64, 53)
+        assert obs["actor"].shape == obs["critic"].shape == (64, OBS_DIM)
         assert not torch.equal(obs["actor"], obs["critic"])
         varied(d.joint_pos - d.default_joint_pos, -.1, .1)
         assert not d.joint_vel.any()
@@ -131,7 +138,7 @@ def test_training_randomization():
         base = idx.body_ids[robot.find_bodies("base_link")[0]]
         links = idx.body_ids[robot.find_bodies(".*_(hipx|hipy|knee)")[0]]
         varied(m.body_mass[:, base] - default("body_mass")[base], -1., 1.)
-        varied(m.body_ipos[:, base] - default("body_ipos")[base], -.025, .025)
+        varied(m.body_ipos[:, base] - default("body_ipos")[base], -.03, .03)
         varied(m.body_mass[:, links] / default("body_mass")[links], .9, 1.1)
         for a in robot.actuators:
             assert (a.cfg.delay_min_lag, a.cfg.delay_max_lag) == (0, 3)
@@ -157,4 +164,4 @@ def test_training_randomization():
 if __name__ == "__main__":
     test_task()
     test_training_randomization()
-    print("S10 observation, drive and randomization checks passed.")
+    print("S10 WTW observation, gait schedule and randomization checks passed.")

@@ -1,6 +1,6 @@
-# S10 Flat MuJoCo Sim2Sim. Relative paths are resolved from the project root.
+# S10 walk-these-ways MuJoCo Sim2Sim. Relative paths are resolved from the project root.
 # policy_path: .onnx, or .pt (exported to a sibling .onnx on first run). Empty = latest
-# logs/rsl_rl/s10_flat/*/model_*.pt.
+# logs/rsl_rl/s10_wtw/*/model_*.pt.
 policy_path: ""
 xml_path: s10_flat/assets/S10.xml
 
@@ -41,10 +41,12 @@ joystick_dead_zone: 0.1
 joystick_axes: {vx: 1, vy: 0, yaw: 3}
 joystick_buttons: {gear_down: 4, gear_up: 5, stop: 0, reset: 3}
 
-# Keyboard (global, pynput): w/s vx, a/d vy, q/e yaw, space zero, 2/3/4 gear, r reset.
+# Keyboard (global, pynput): Up/Down or 6/7 vx, 8/9 vy, Left/Right or -/= yaw, End zero,
+# PgUp/PgDn gear, Home reset.
 key_step: [0.1, 0.05, 0.1]
 
-auto_reset: true
+# Viewer resets on tilt only when auto_reset is true; NaN or diverged joints always reset.
+auto_reset: false
 reset_tilt: 1.2
 diverge_reset_vel: 200.0
 print_interval: 0.5

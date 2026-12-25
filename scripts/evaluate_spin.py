@@ -10,7 +10,7 @@ from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from evaluate import latest
 from s10_flat import SPIN_TASKS
-from s10_flat.spin.mdp import drive, state, gap, drift
+from s10_flat.spin.mdp import drive, state, gap, drift, lateral
 
 
 @torch.no_grad()
@@ -46,7 +46,17 @@ def evaluate(name, device, checkpoint=None, scan=False):
                 torch.cat(
                     (
                         torch.stack(
-                            (done, p, w * a.side, gap(base), drift(base), reward), 1
+                            (
+                                done,
+                                p,
+                                w * a.side,
+                                gap(base),
+                                drift(base),
+                                reward,
+                                lateral(base).sum(1),
+                                (a.p < 0.01) & (a.rate.abs() > 2),
+                            ),
+                            1,
                         ),
                         forces.flatten(1),
                     ),
@@ -64,7 +74,7 @@ def evaluate(name, device, checkpoint=None, scan=False):
                     legs.append(legs[0] + 1)
                 free = [j for j in range(4) if j not in legs]
                 hold = r[start : start + 101]
-                f = hold[:, 6:].reshape(-1, 4, 3)
+                f = hold[:, 8:].reshape(-1, 4, 3)
                 valid = (
                     (f[:, legs] > 10).all(1)
                     & (f[:, free].sum(1) < 1)
@@ -80,6 +90,8 @@ def evaluate(name, device, checkpoint=None, scan=False):
                 min_gap_m=float(r[:end, 3].min()),
                 max_drift_m=float(r[:end, 4].max()),
                 turns=float(r[:end, 2].sum() * 0.012 / 6.283185),
+                quad_lateral_n=round(float(r[:end, 6][r[:end, 7] > 0].mean()), 1),
+                lateral_n=round(float(r[:end, 6].mean()), 1),
             )
             print(json.dumps(metrics))
             results.append(metrics)

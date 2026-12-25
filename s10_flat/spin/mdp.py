@@ -66,8 +66,13 @@ def observe(env):
 
 
 def gap(env):
-    xyz = env.scene["robot"].data.body_link_pos_w[:, drive(env).centers]
-    return (xyz[:, :2] - xyz[:, 2:]).norm(dim=2).amin(1)
+    # Same-side tyres may pass closer along x when they are apart laterally.
+    d = env.scene["robot"].data
+    xyz = d.body_link_pos_w[:, drive(env).centers]
+    rel = torch.einsum(
+        "nji,nkj->nki", matrix_from_quat(d.root_link_quat_w), xyz[:, :2] - xyz[:, 2:]
+    )
+    return (rel[..., 0].abs() + 2 * rel[..., 1].abs()).amin(1)
 
 
 def drift(env):
@@ -133,11 +138,15 @@ def support(env):
     return score - 0.0003 * (force - 125).relu().square().sum(1) * (1 - a.lift)
 
 
-def tyre_cost(env):
+def lateral(env):
     d = env.scene["robot"].data
     axis = matrix_from_quat(d.body_link_quat_w[:, drive(env).centers])[:, :, :2, 1]
     f = env.scene["ground"].data.force_history.mean(2)[:, :, :2]
-    lat = (axis * f).sum(2).abs() / axis.norm(dim=2).clamp_min(0.1)
+    return (axis * f).sum(2).abs() / axis.norm(dim=2).clamp_min(0.1)
+
+
+def tyre_cost(env):
+    lat = lateral(env)
     return 80 * (0.223 - gap(env)).relu() + (
         0.0022 * lat + 0.00025 * (lat - 40).relu().square()
     ).sum(1)

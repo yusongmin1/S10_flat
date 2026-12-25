@@ -8,7 +8,7 @@ from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 
-from s10_flat import TASK, EXPERIMENT, rewards
+from s10_flat import WTW_TASK, WTW_EXPERIMENT, FLAT_TASKS, rewards
 
 CASES = [(0., 0., 0.), (1., 0., 0.), (-1., 0., 0.),
          (0., .3, 0.), (0., -.3, 0.), (0., 0., .8), (0., 0., -.8),
@@ -18,7 +18,7 @@ CASES = [(0., 0., 0.), (1., 0., 0.), (-1., 0., 0.),
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def latest(experiment=EXPERIMENT):
+def latest(experiment=WTW_EXPERIMENT):
     """Newest model_*.pt under logs/rsl_rl/<experiment>."""
     root = ROOT / "logs" / "rsl_rl" / experiment
     checkpoint = max(root.glob("*/model_*.pt"), key=lambda f: f.stat().st_mtime, default=None)
@@ -28,10 +28,10 @@ def latest(experiment=EXPERIMENT):
 
 
 @torch.inference_mode()
-def evaluate(checkpoint, device):
-    cfg = load_env_cfg(TASK, play=True)
+def evaluate(checkpoint, device, task=WTW_TASK):
+    cfg = load_env_cfg(task, play=True)
     cfg.scene.num_envs = len(CASES)
-    agent = load_rl_cfg(TASK)
+    agent = load_rl_cfg(task)
     base = ManagerBasedRlEnv(cfg, device=device)
     env = RslRlVecEnvWrapper(base, clip_actions=agent.clip_actions)
     try:
@@ -41,7 +41,7 @@ def evaluate(checkpoint, device):
             runner.load(str(checkpoint), load_cfg={"actor": True}, map_location=device)
             policy = runner.get_inference_policy(device=device)
         else:
-            print("Reference controller only")
+            print("Zero action: default pose with commanded wheel rolling")
             policy = lambda obs: torch.zeros(env.num_envs, 16, device=device)
         cmd = base.command_manager.get_term("twist")
         cmd.buf[:] = torch.tensor(CASES, device=device)
@@ -78,9 +78,12 @@ def evaluate(checkpoint, device):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
+    p.add_argument("--task", choices=FLAT_TASKS, default="wtw")
     p.add_argument("--device", default="cuda:0" if torch.cuda.is_available() else "cpu")
     group = p.add_mutually_exclusive_group()
     group.add_argument("--checkpoint", type=Path)
-    group.add_argument("--reference", action="store_true")
+    group.add_argument("--zero-action", action="store_true")
     args = p.parse_args()
-    evaluate(None if args.reference else args.checkpoint or latest(), args.device)
+    task = FLAT_TASKS[args.task]
+    checkpoint = None if args.zero_action else args.checkpoint or latest(load_rl_cfg(task).experiment_name)
+    evaluate(checkpoint, args.device, task)
