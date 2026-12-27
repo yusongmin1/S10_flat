@@ -1,9 +1,9 @@
-# Go2W walk-these-ways MuJoCo Sim2Sim (s10_flat/go2w.py). Relative paths are resolved from
+# Go2W walk-these-ways MuJoCo Sim2Sim (src/tasks/wtw/go2w.py). Relative paths are resolved from
 # the project root. policy_path: .onnx, or .pt (exported to a sibling .onnx on first run).
 # Empty = latest logs/rsl_rl/go2w_wtw/*/model_*.pt.
 task: go2w
 policy_path: ""
-xml_path: s10_flat/assets/go2w/go2w.xml
+xml_path: src/assets/robots/unitree_go2w/xmls/go2w.xml
 legs: [FL, FR, RL, RR]
 leg_axes: [hip, thigh, calf]
 

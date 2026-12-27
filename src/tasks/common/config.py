@@ -10,7 +10,8 @@ from mjlab.terrains import TerrainEntityCfg
 from mjlab.utils.noise import UniformNoiseCfg
 from mjlab.viewer import ViewerConfig
 
-from . import EXPERIMENT, rewards as r
+from src.tasks import EXPERIMENT
+from . import rewards as r
 from .commands import TwistCfg
 from .control import DriveCfg
 from .randomization import training_events
@@ -90,4 +91,4 @@ def make_runner(experiment=EXPERIMENT):
         critic=RslRlModelCfg(**net),
         algorithm=RslRlPpoAlgorithmCfg(learning_rate=.0008, entropy_coef=.001),
         experiment_name=experiment, logger="tensorboard", upload_model=False,
-        clip_actions=3., save_interval=100, num_steps_per_env=24, max_iterations=3000)
+        clip_actions=3., save_interval=100, num_steps_per_env=24, max_iterations=10000)

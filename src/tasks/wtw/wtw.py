@@ -16,9 +16,10 @@ from mjlab.managers.reward_manager import RewardTermCfg as Reward
 from mjlab.sensor import ContactMatch, ContactSensorCfg
 from mjlab.utils.noise import UniformNoiseCfg
 
-from . import WTW_EXPERIMENT, rewards as r
-from .config import legs, make_env, make_runner
-from .robot import JOINTS, PLATFORMS, WHEEL_GEOMS, WHEELS
+from src.tasks import WTW_EXPERIMENT
+from src.tasks.common import rewards as r
+from src.tasks.common.config import legs, make_env, make_runner
+from src.tasks.common.robot import JOINTS, PLATFORMS, WHEEL_GEOMS, WHEELS
 
 
 @dataclass(kw_only=True)

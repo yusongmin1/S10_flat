@@ -5,10 +5,10 @@ from types import SimpleNamespace
 import torch
 from mjlab.tasks.registry import load_env_cfg
 
-from s10_flat import CLIMB_TASK
-from s10_flat.climb import invalid_physics, track
-from s10_flat.climb_runner import extend_flat
-from s10_flat.course import (
+from src.tasks import CLIMB_TASK
+from src.tasks.climb.climb import invalid_physics, track
+from src.tasks.climb.climb_runner import extend_flat
+from src.tasks.climb.course import (
     APPROACH, UP_FIRST, UP_LAST, TOP, DOWN_FIRST, DOWN_LAST, LANDED,
     CourseCfg, advance_level,
 )

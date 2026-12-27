@@ -13,9 +13,9 @@ from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.utils.lab_api.math import matrix_from_quat
 from mjlab.utils.torch import configure_torch_backends
 from evaluate import ROOT
-from s10_flat import FLARE_TASK
-from s10_flat.spin.mdp import drive, state, gap, drift
-from s10_flat.spin.flare import DT, STEPS, PEAKS
+from src.tasks import FLARE_TASK
+from src.tasks.spin.mdp import drive, state, gap, drift
+from src.tasks.spin.flare import DT, STEPS, PEAKS
 
 
 def metrics(x, rate):

@@ -3,7 +3,7 @@ import torch
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.tasks.registry import load_env_cfg
 
-from s10_flat import CLIMB_TASK
+from src.tasks import CLIMB_TASK
 
 
 def check_isolation():

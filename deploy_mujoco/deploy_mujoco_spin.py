@@ -1,7 +1,7 @@
 """S10 double / single-leg Thomas spin MuJoCo Sim2Sim.
 
-Numpy port of ``s10_flat/spin/control.py`` (timed reference and action mixing) and
-``s10_flat/spin/mdp.py`` (61-dim observation, termination). Each run starts from rest
+Numpy port of ``src/tasks/spin/control.py`` (timed reference and action mixing) and
+``src/tasks/spin/mdp.py`` (61-dim observation, termination). Each run starts from rest
 and follows the 952-step sequence: head-first spin, swap, tail-first spin, brake.
 """
 import argparse
@@ -49,7 +49,7 @@ def default_angles():
 
 
 class SpinController:
-    """Numpy port of ``s10_flat.spin.control.Spin`` for one robot."""
+    """Numpy port of ``src.tasks.spin.control.Spin`` for one robot."""
 
     def __init__(self, single, dt, kp, kd, wheel_kv):
         self.single, self.dt, self.kp, self.kd, self.wheel_kv = single, dt, kp, kd, wheel_kv

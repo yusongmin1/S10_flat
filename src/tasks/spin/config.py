@@ -5,8 +5,8 @@ from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationT
 from mjlab.managers.reward_manager import RewardTermCfg as Reward
 from mjlab.managers.termination_manager import TerminationTermCfg as End
 from mjlab.sensor import ContactMatch, ContactSensorCfg
-from ..config import make_env, make_runner
-from ..robot import spec, JOINTS, WHEEL_GEOMS, wheel_contacts
+from src.tasks.common.config import make_env, make_runner
+from src.tasks.common.robot import spec, JOINTS, WHEEL_GEOMS, wheel_contacts
 from . import mdp as spin
 from .control import SpinCfg
 from .commands import SpinRateCfg
@@ -115,6 +115,6 @@ def spin_runner(single):
     cfg.algorithm.learning_rate = 0.001
     cfg.algorithm.schedule = "adaptive"
     cfg.num_steps_per_env = 32
-    cfg.max_iterations = 1500
+    cfg.max_iterations = 10000
     cfg.clip_actions = 2.5
     return cfg

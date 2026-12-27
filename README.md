@@ -13,27 +13,28 @@ scripts/train.sh --task double
 scripts/train.sh --task single
 ```
 
-原 S10 和 M20 平地参考步态任务（`Mjlab-Velocity-Flat-DeepRobotics-S10`、`Mjlab-Velocity-Flat-DeepRobotics-M20`）已删除。`logs/rsl_rl/s10_flat/` 和 `logs/rsl_rl/m20_flat/` 中的旧权重保留，M20 高台首次训练仍从 `m20_flat` 检查点迁移。`config.py` 的基础环境、`control.py` 的参考步态控制器和 `rewards.py` 继续供高台、回旋和 wtw 任务使用。
+原 S10 和 M20 平地参考步态任务（`Mjlab-Velocity-Flat-DeepRobotics-S10`、`Mjlab-Velocity-Flat-DeepRobotics-M20`）已删除。`logs/rsl_rl/s10_flat/` 和 `logs/rsl_rl/m20_flat/` 中的旧权重保留，M20 高台首次训练仍从 `m20_flat` 检查点迁移。`src/tasks/common` 的基础环境、参考步态控制器和奖励继续供高台、回旋和 wtw 任务使用。
 
 ## 目录
 
 | 路径 | 内容 |
 | --- | --- |
-| `s10_flat/` | mjlab 任务包：`wtw.py` 平地行走、`go2w.py` Go2W 平地行走、`climb.py` M20 高台、`spin/` 下的双腿、单腿和连续回旋 |
+| `src/assets/robots/` | S10、M20、Go2W 的 XML 和网格 |
+| `src/tasks/` | mjlab 任务：`common/` 共享环境，`wtw/` 平地行走，`climb/` M20 高台，`spin/` 双腿、单腿和连续回旋 |
 | `scripts/` | 训练、回放和评估脚本 |
 | `deploy_mujoco/` | CPU MuJoCo Sim2Sim：S10 / Go2W wtw 和回旋 |
 | `tests/` | 测试 |
 | `docs/` | 回旋和高台任务说明 |
 | `pyproject.toml` | 包构建配置与依赖 |
 
-所有命令都在项目根目录执行。`s10_flat` 包以可编辑方式安装。训练使用 MuJoCo-Warp 和 RSL-RL PPO。
+所有命令都在项目根目录执行。`src` 包以可编辑方式安装。训练使用 MuJoCo-Warp 和 RSL-RL PPO。
 
 ## S10 平地行走（walk-these-ways）
 
-任务名 `Mjlab-Velocity-Flat-WTW-DeepRobotics-S10`，命令行简称 `wtw`，代码在 [wtw.py](s10_flat/wtw.py)，日志保存到 `logs/rsl_rl/s10_wtw/<运行目录>/`。地面为平面，物理仿真 200 Hz，控制和策略更新 50 Hz，每回合 20 秒。
+任务名 `Mjlab-Velocity-Flat-WTW-DeepRobotics-S10`，命令行简称 `wtw`，代码在 [wtw.py](src/tasks/wtw/wtw.py)，日志保存到 `logs/rsl_rl/s10_wtw/<运行目录>/`。地面为平面，物理仿真 200 Hz，控制和策略更新 50 Hz，每回合 20 秒。
 
 ```bash
-# 新开训练，默认 2048 个并行环境、3000 轮
+# 新开训练，默认 2048 个并行环境、10000 轮
 scripts/train.sh
 # 续训最近一次训练的最新权重，追加 1000 轮
 scripts/train.sh --agent.resume True --agent.max-iterations 1000
@@ -127,10 +128,10 @@ target (vx vy wz)     mean vx     vy     wz   |vz| tilt° |dq|° contact gait
 
 ## Go2W 平地行走
 
-任务名 `Mjlab-Velocity-Flat-WTW-Unitree-Go2W`，命令行简称 `go2w`，代码在 [go2w.py](s10_flat/go2w.py)，日志保存到 `logs/rsl_rl/go2w_wtw/<运行目录>/`。指令、动作、步态时钟、57 维观测、奖励、终止条件和训练随机化都与 S10 wtw 相同，只替换机器人。
+任务名 `Mjlab-Velocity-Flat-WTW-Unitree-Go2W`，命令行简称 `go2w`，代码在 [go2w.py](src/tasks/wtw/go2w.py)，日志保存到 `logs/rsl_rl/go2w_wtw/<运行目录>/`。指令、动作、步态时钟、57 维观测、奖励、终止条件和训练随机化都与 S10 wtw 相同，只替换机器人。
 
 ```bash
-scripts/train.sh --task go2w
+scripts/train.sh --task wtw
 .venv/bin/python scripts/play.py --task go2w
 .venv/bin/python scripts/evaluate.py --task go2w
 .venv/bin/python tests/test_go2w.py
@@ -148,7 +149,7 @@ scripts/train.sh --task go2w
 | 折算惯量 | 髋和大腿 0.00448、小腿 0.01652（实测值，固定），轮 0.002 kg·m² | 0.002 kg·m² |
 | 低位终止 | 基座低于 0.22 m | 0.21 m |
 
-几何和网格来自 `blinkmimic-main/data/go2w_description/go2w.xml`，收录在 `s10_flat/assets/go2w/`。小腿以下的质量按 `rl_sar_zoo-main/go2w_description/urdf/go2w_description.urdf` 修改：小腿 0.154 kg；轮毂电机定子 0.646 kg 作为 `*_foot_motor` 固定在小腿末端，不参与转动；只有 0.52 kg 的轮子（绕轮轴惯量 0.0012 kg·m²）随轮关节转动。总质量与 URDF 一致。加载时删除 MJCF 自带的轮速执行器和传感器，由 mjlab 重新配置，机器人自碰撞关闭。重力补偿偏置按四轮只受竖直支撑力的静力学计算，髋关节约 ∓2.1 N·m、小腿约 5.2 N·m。
+几何和网格来自 `blinkmimic-main/data/go2w_description/go2w.xml`，收录在 `src/assets/robots/unitree_go2w/xmls/`。小腿以下的质量按 `rl_sar_zoo-main/go2w_description/urdf/go2w_description.urdf` 修改：小腿 0.154 kg；轮毂电机定子 0.646 kg 作为 `*_foot_motor` 固定在小腿末端，不参与转动；只有 0.52 kg 的轮子（绕轮轴惯量 0.0012 kg·m²）随轮关节转动。总质量与 URDF 一致。加载时删除 MJCF 自带的轮速执行器和传感器，由 mjlab 重新配置，机器人自碰撞关闭。重力补偿偏置按四轮只受竖直支撑力的静力学计算，髋关节约 ∓2.1 N·m、小腿约 5.2 N·m。
 
 腿部 Kp 不能用 Go2 常见的 20–40：轮子可以自由滚动，腿在水平方向只靠关节刚度支撑。零动作、以 1 m/s 前进时，Kp 25–40 的机身会逐渐抬头塌到约 −34° 俯仰，Kp 50 起才能稳定滚行。
 
@@ -242,7 +243,7 @@ C++ 与 Python Sim2Sim 逐步回放 200 个控制步，观测和动作的最大�
 
 ## 训练随机化
 
-参数范围和采样时机参照 `go2_stand`，定义在 [randomization.py](s10_flat/randomization.py)。关节侧折算惯量范围由 [robot.py](s10_flat/robot.py) 的 `ARMATURE_RANGE` 控制。模型启动时，每个并行环境独立采样一次，之后的回合复位保留该环境的动力学参数。
+参数范围和采样时机参照 `go2_stand`，定义在 [randomization.py](src/tasks/common/randomization.py)。关节侧折算惯量范围由 [robot.py](src/tasks/common/robot.py) 的 `ARMATURE_RANGE` 控制。模型启动时，每个并行环境独立采样一次，之后的回合复位保留该环境的动力学参数。
 
 | 时机 | 随机项 | 范围和作用方式 |
 | --- | --- | --- |

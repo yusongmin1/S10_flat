@@ -19,7 +19,7 @@ def render(source, output, index):
     if len(ends):
         a = a[: ends[0] + 1]
     spec = mj.MjSpec.from_file(
-        str(Path(__file__).resolve().parents[1] / "s10_flat/assets/S10.xml")
+        str(Path(__file__).resolve().parents[1] / "src/assets/robots/deep_robotics_s10/xmls/S10.xml")
     )
     spec.worldbody.add_geom(
         type=mj.mjtGeom.mjGEOM_PLANE, size=[0, 0, 0.1], rgba=[0.75, 0.80, 0.82, 1]

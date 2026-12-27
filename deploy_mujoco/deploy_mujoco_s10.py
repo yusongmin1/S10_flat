@@ -1,6 +1,6 @@
 """S10 / Go2W walk-these-ways MuJoCo Sim2Sim with joystick / keyboard velocity commands.
 
-Numpy port of ``s10_flat/wtw.py``: leg targets are the default pose plus static
+Numpy port of ``src/tasks/wtw/wtw.py``: leg targets are the default pose plus static
 gravity compensation and scaled actions, wheel speeds are the commanded rolling
 speed plus scaled actions, and a trot clock is appended to the observation. CPU
 MuJoCo applies the same PD laws as the mjlab position / velocity actuators.
@@ -141,7 +141,7 @@ def setup_camera(viewer, cfg, body_id):
 
 
 class GaitController:
-    """Numpy port of ``s10_flat.wtw.GaitDrive`` for one robot."""
+    """Numpy port of ``src.tasks.wtw.wtw.GaitDrive`` for one robot."""
 
     stance, wheel_scale = .5, 2.
 

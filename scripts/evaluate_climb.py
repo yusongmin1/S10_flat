@@ -9,9 +9,9 @@ from mjlab.rl import RslRlVecEnvWrapper
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 
 from evaluate import latest
-from s10_flat import CLIMB_TASK
-from s10_flat.climb_runner import ClimbRunner
-from s10_flat.course import LANDED, LEVELS, MAX_HEIGHT, TOP, UP_LAST
+from src.tasks import CLIMB_TASK
+from src.tasks.climb.climb_runner import ClimbRunner
+from src.tasks.climb.course import LANDED, LEVELS, MAX_HEIGHT, TOP, UP_LAST
 
 
 @torch.inference_mode()

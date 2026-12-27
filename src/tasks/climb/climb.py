@@ -10,12 +10,12 @@ from mjlab.managers.reward_manager import RewardTermCfg as Reward
 from mjlab.managers.termination_manager import TerminationTermCfg as End
 from mjlab.sensor import ContactMatch, ContactSensorCfg
 
-from . import rewards as flat
-from .config import make_env
-from .control import Drive, DriveCfg
+from src.tasks.common import rewards as flat
+from src.tasks.common.config import make_env
+from src.tasks.common.control import Drive, DriveCfg
 from .course import (CourseCfg, UP_FIRST, UP_LAST, TOP, LANDED, LENGTH,
                      HALF_WIDTH, MAX_HEIGHT)
-from .robot import WHEEL_GEOMS
+from src.tasks.common.robot import WHEEL_GEOMS
 
 
 def platform_spec():

@@ -14,7 +14,7 @@ def flat_checkpoint():
     override = os.environ.get("M20_FLAT_CHECKPOINT")
     if override:
         return Path(override).expanduser().resolve(strict=True)
-    root = Path(__file__).resolve().parents[1] / "logs/rsl_rl/m20_flat"
+    root = Path(__file__).resolve().parents[3] / "logs/rsl_rl/m20_flat"
     path = max(root.glob("*/model_*.pt"), key=lambda p: p.stat().st_mtime, default=None)
     if path is None:
         raise FileNotFoundError("Set M20_FLAT_CHECKPOINT to a trained M20 flat .pt file.")

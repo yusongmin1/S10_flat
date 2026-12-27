@@ -76,11 +76,13 @@ PLATFORMS = {
 
 
 def spec():
-    return mujoco.MjSpec.from_file(str(Path(__file__).parent / "assets" / "S10.xml"))
+    xml = Path(__file__).resolve().parents[2] / "assets/robots/deep_robotics_s10/xmls/S10.xml"
+    return mujoco.MjSpec.from_file(str(xml))
 
 
 def m20_spec():
-    return mujoco.MjSpec.from_file(str(Path(__file__).parent / "assets" / "M20.xml"))
+    xml = Path(__file__).resolve().parents[2] / "assets/robots/deep_robotics_m20/xmls/M20.xml"
+    return mujoco.MjSpec.from_file(str(xml))
 
 
 def training_spec():

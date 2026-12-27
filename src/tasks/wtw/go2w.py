@@ -11,10 +11,10 @@ from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 from mjlab.managers.scene_entity_config import SceneEntityCfg
 from mjlab.utils.spec_config import CollisionCfg
 
-from . import GO2W_EXPERIMENT
-from .config import legs
-from .randomization import training_events
-from .robot import NOMINAL_ARMATURE, PLATFORMS
+from src.tasks import GO2W_EXPERIMENT
+from src.tasks.common.config import legs
+from src.tasks.common.randomization import training_events
+from src.tasks.common.robot import NOMINAL_ARMATURE, PLATFORMS
 from .wtw import GaitDriveCfg, make_wtw, observations, wheel_contacts, wtw_runner
 
 LEGS = ("FL", "FR", "RL", "RR")
@@ -29,7 +29,8 @@ KNEE_LIMIT = 45.43
 
 
 def spec():
-    model = mujoco.MjSpec.from_file(str(Path(__file__).parent / "assets" / "go2w" / "go2w.xml"))
+    xml = Path(__file__).resolve().parents[2] / "assets/robots/unitree_go2w/xmls/go2w.xml"
+    model = mujoco.MjSpec.from_file(str(xml))
     # Scene attachment ignores child solver options. MujocoCfg owns them.
     defaults = mujoco.MjOption()
     model.option.cone = defaults.cone

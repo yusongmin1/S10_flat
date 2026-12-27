@@ -9,8 +9,8 @@ from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from evaluate import latest
-from s10_flat import SPIN_TASKS
-from s10_flat.spin.mdp import drive, state, gap, drift, lateral
+from src.tasks import SPIN_TASKS
+from src.tasks.spin.mdp import drive, state, gap, drift, lateral
 
 
 @torch.no_grad()

@@ -3,8 +3,8 @@
 import unittest
 import torch
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
-from s10_flat import FLARE_TASK, SPIN_TASKS
-from s10_flat.spin.flare import DT, STEPS, PEAKS, reference
+from src.tasks import FLARE_TASK, SPIN_TASKS
+from src.tasks.spin.flare import DT, STEPS, PEAKS, reference
 
 
 class FlareTests(unittest.TestCase):

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import torch
 from mjlab.managers.action_manager import ActionTerm, ActionTermCfg
 from mjlab.utils.lab_api.math import quat_mul
-from ..robot import WHEELS, JOINTS
+from src.tasks.common.robot import WHEELS, JOINTS
 
 STEPS = 952  # 11.424 s of 12 ms policy steps: head-first spin, then tail-first spin.
 SWAP = 448

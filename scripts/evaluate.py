@@ -8,7 +8,8 @@ from mjlab.envs import ManagerBasedRlEnv
 from mjlab.rl import MjlabOnPolicyRunner, RslRlVecEnvWrapper
 from mjlab.tasks.registry import load_env_cfg, load_rl_cfg
 
-from s10_flat import WTW_TASK, WTW_EXPERIMENT, FLAT_TASKS, rewards
+from src.tasks import WTW_TASK, WTW_EXPERIMENT, FLAT_TASKS
+from src.tasks.common import rewards
 
 CASES = [(0., 0., 0.), (1., 0., 0.), (-1., 0., 0.),
          (0., .3, 0.), (0., -.3, 0.), (0., 0., .8), (0., 0., -.8),

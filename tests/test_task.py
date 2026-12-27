@@ -3,8 +3,9 @@ import torch
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.tasks.registry import load_env_cfg
 
-from s10_flat import WTW_TASK, rewards
-from s10_flat.robot import WHEEL_GEOMS
+from src.tasks import WTW_TASK
+from src.tasks.common import rewards
+from src.tasks.common.robot import WHEEL_GEOMS
 
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
 OBS_DIM = 57

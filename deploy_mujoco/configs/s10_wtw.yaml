@@ -3,7 +3,7 @@
 # logs/rsl_rl/s10_wtw/*/model_*.pt.
 task: wtw
 policy_path: ""
-xml_path: s10_flat/assets/S10.xml
+xml_path: src/assets/robots/deep_robotics_s10/xmls/S10.xml
 
 simulation_duration: 600000000.0
 # Same as training: 200 Hz physics, 50 Hz policy and gait controller.

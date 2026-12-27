@@ -1,6 +1,6 @@
 # S10 连续托马斯回旋
 
-[视频](../flare_output/flare.mp4) · [训练权重](../flare_output/flare.pt) · [数据](../flare_output/metrics.json) · [环境](../s10_flat/spin/flare.py)
+[视频](../flare_output/flare.mp4) · [训练权重](../flare_output/flare.pt) · [数据](../flare_output/metrics.json) · [环境](../src/tasks/spin/flare.py)
 
 独立任务 `Mjlab-Flare-Flat-DeepRobotics-S10` 使用 S10 的平地场景、XML 和力矩限制。动作参考[宇树 B2-W 官方视频](https://www.bilibili.com/video/av113700988000230?p=1)及[新闻报道中的动图](https://www.chosun.com/international/international_general/2024/12/28/FECBX4UTI5GSFKRHYYSRERJJKY/)。核对的是动图约 5–10 秒标注为 Thomas flare 的片段，前面单独的倒立旋转和后面的侧空翻不在此任务中。S10 的节奏和关节展开角按仿真可行性调整。
 

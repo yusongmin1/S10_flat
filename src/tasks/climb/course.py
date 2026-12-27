@@ -4,8 +4,8 @@ from math import pi
 
 import torch
 
-from .commands import Twist, TwistCfg
-from .robot import PLATFORMS
+from src.tasks.common.commands import Twist, TwistCfg
+from src.tasks.common.robot import PLATFORMS
 
 APPROACH, UP_FIRST, UP_LAST, TOP, DOWN_FIRST, DOWN_LAST, LANDED = range(7)
 LENGTH = 3.0

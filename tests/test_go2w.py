@@ -4,9 +4,10 @@ from mjlab.actuator import BuiltinVelocityActuator
 from mjlab.envs import ManagerBasedRlEnv
 from mjlab.tasks.registry import load_env_cfg
 
-from s10_flat import GO2W_TASK, rewards
-from s10_flat.go2w import HIP_ARMATURE, JOINTS, KNEE_ARMATURE, WHEEL_GEOMS
-from s10_flat.robot import ARMATURE_RANGE, PLATFORMS
+from src.tasks import GO2W_TASK
+from src.tasks.common import rewards
+from src.tasks.wtw.go2w import HIP_ARMATURE, JOINTS, KNEE_ARMATURE, WHEEL_GEOMS
+from src.tasks.common.robot import ARMATURE_RANGE, PLATFORMS
 
 DEVICE = "cuda:0" if torch.cuda.is_available() else "cpu"
 

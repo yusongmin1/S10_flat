@@ -6,10 +6,10 @@ from pathlib import Path
 
 from mjlab.scripts.play import PlayConfig, run_play
 from mjlab.tasks.registry import load_rl_cfg, register_mjlab_task, load_runner_cls
-from s10_flat.climb import make_climb
+from src.tasks.climb.climb import make_climb
 
 from evaluate import latest
-from s10_flat import FLARE_TASK, CLIMB_TASK, FLAT_TASKS, SPIN_TASKS
+from src.tasks import FLARE_TASK, CLIMB_TASK, FLAT_TASKS, SPIN_TASKS
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "deploy_mujoco"))
 from export_onnx import ensure_onnx  # noqa: E402
