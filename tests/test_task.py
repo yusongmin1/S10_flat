@@ -79,6 +79,15 @@ def check_modes(env):
     assert not drive.lift.any() and not drive.phase.any() and not drive.wheel_target.any()
 
 
+def test_terminal_groups():
+    from src.tasks.common.runner import group_episode_lines
+    lines = ["Episode_Reward/a: 1", "Episode_Reward/z: 2",
+             "Episode_Termination/time: 3", "Episode_Metrics/error_vel_xy: 4"]
+    text = group_episode_lines("start\n" + "\n".join(reversed(lines)) + "\nend\n")
+    assert [line for line in text.splitlines() if "/" in line] == lines
+    assert text.startswith("start\n") and text.endswith("end\n")
+
+
 def test_task():
     cfg = load_env_cfg(WTW_TASK, play=True)
     cfg.scene.num_envs = 8
@@ -92,6 +101,11 @@ def test_task():
         torch.testing.assert_close(armature, torch.full_like(armature, .002))
         check_observations(env)
         check_modes(env)
+        assert env.metrics_manager.active_terms == ["error_vel_xy", "error_vel_yaw"]
+        cmd = env.command_manager.get_command("twist")
+        delta = rewards.velocity(env) - cmd
+        torch.testing.assert_close(rewards.error_vel_xy(env), delta[:, :2].norm(dim=1))
+        torch.testing.assert_close(rewards.error_vel_yaw(env), delta[:, 2].abs())
     finally:
         env.close()
 
@@ -163,6 +177,7 @@ def test_training_randomization():
 
 
 if __name__ == "__main__":
+    test_terminal_groups()
     test_task()
     test_training_randomization()
     print("S10 WTW observation, gait schedule and randomization checks passed.")

@@ -85,7 +85,7 @@ def make_go2w(play=False):
                                          wheel_joints=WHEEL_JOINTS, wheel_bodies=WHEELS)}
     cfg.observations = {"actor": observations(True, play, JOINTS),
                         "critic": observations(False, play, JOINTS)}
-    cfg.rewards["limits"].params["asset_cfg"] = legs(JOINTS)
+    cfg.rewards["dof_pos_limits"].params["asset_cfg"] = legs(JOINTS)
     cfg.terminations["low"].params["minimum_height"] = .22
     if not play:
         # Same events and ranges as S10. Leg armature is measured, so only the wheels

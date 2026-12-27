@@ -93,7 +93,7 @@ Actor 与 Critic 的输入均为 57 维。训练时仅 Actor 的传感器量加�
 
 | 名称 | 权重 | 作用 |
 | --- | ---: | --- |
-| `track_xy`、`track_yaw` | 4、2.5 | 平面速度和偏航角速度跟踪 |
+| `tracking_lin_vel`、`tracking_ang_vel` | 3、1.5 | 与 DreamWaQ M20 相同：机体系速度误差，`exp(-e²/0.25)` |
 | `pose` | 1.6 | 腿关节靠近默认角，迈步时放宽 |
 | `rolling` | 1 | 不迈步时轮速跟随滚动轮速 |
 | `swing_force` | −4 | 摆动相轮子仍有接触力 |
@@ -101,10 +101,21 @@ Actor 与 Critic 的输入均为 57 维。训练时仅 Actor 的传感器量加�
 | `clearance` | −800 | 摆动相轮底高度跟踪三角形曲线，相位 0.75 处 5 cm |
 | `stance_air` | −1 | 支撑相轮子离地 |
 | `level`、`vertical`、`wobble`、`height` | −20、−6、−0.15、−80 | 机身水平、竖直速度、横滚俯仰角速度、机身高度 |
-| `quiet_legs`、`smoothness`、`jerk`、`effort` | −0.04、−0.018、−0.01、−0.00012 | 腿关节速度、动作变化率、二阶动作差分、力矩 |
-| `limits`、`fall` | −3、−40 | 腿部软关节限位、提前终止 |
+| `quiet_legs`、`action_rate_l2`、`action_smoothness_l2`、`dof_acc_l2`、`effort` | −0.04、−0.018、−0.01、−2.5e−7、−0.00012 | 腿关节速度、动作变化率、二阶动作差分、关节加速度、力矩 |
+| `dof_pos_limits`、`fall` | −3、−40 | 腿部软关节限位、提前终止 |
 
 倾斜超过 0.85 rad 或基座低于 0.21 m 时提前结束回合。
+
+### 速度跟踪误差和训练日志
+
+终端按 `Episode_Reward`、`Episode_Termination`、`Episode_Metrics` 分组显示，组内按名称排序。TensorBoard 可查看以下两项，越小越好。
+
+| 指标 | 每步误差 | 单位 |
+|---|---|---|
+| `Episode_Metrics/error_vel_xy` | √((vx − vx_cmd)² + (vy − vy_cmd)²) | m/s |
+| `Episode_Metrics/error_vel_yaw` | 实际偏航角速度与指令之差的绝对值 | rad/s |
+
+线速度使用水平航向坐标系，偏航角速度沿世界竖直轴计算。零速指令也计入统计。误差只用于记录，不加入观测，也不改奖励。
 
 ### 结果
 
@@ -219,27 +230,6 @@ CPU MuJoCo 与 mjlab（MuJoCo-Warp）在共线站姿第 1499 轮权重（`2026-1
 
 `play.py` 启动时会在权重旁导出同名 `.onnx`（已是最新则跳过）。也可以单独导出：`.venv/bin/python deploy_mujoco/export_onnx.py --task double --checkpoint <路径>`。
 
-## Go2W rl_sar 部署
-
-Go2W wtw 策略用 `~/Downloads/rl_sar-main`（C++，onnxruntime）在 MuJoCo 和实机上运行。机器人 `go2w` 的 `base.yaml` 中 `rl_config: wtw` 选择 `policy/go2w/wtw/`，其中 `policy.onnx` 为 `go2w_wtw/2026-12-25_12-26-55_urdf_mass/model_7700.onnx`。换权重时把新的 `model_*.onnx` 覆盖到该文件。
-
-- `library/core/wtw_gait/wtw_gait.hpp` 把 `deploy_mujoco_s10.py` 的 `GaitController` 移植为 C++：动作换算、重力补偿、滚动轮速、指令平滑和步态时钟。`config.yaml` 中的 `wtw_gait` 块启用它，观测项为 `wtw/commands`、`wtw/leg_pos`、`wtw/joint_vel`、`wtw/clock`。摇杆量乘 `command_scale (1.0, 0.45, 1.2)` 后限幅到训练范围，小于 0.05 的轴量视为零。
-- 策略关节顺序为 FL、FR、RL、RR，SDK 和 MJCF 为 FR、FL、RR、RL，由 `joint_mapping` 换算。腿 Kp 60、Kd 1.5；轮子 kp 0、kd 2，以速度目标下发。
-- onnxruntime 1.20.1 按架构放在 `rl_sar-main/thirdparty/onnxruntime/{x86_64,aarch64}`，CMake 按 `CMAKE_SYSTEM_PROCESSOR` 选择，Jetson 上也启用。
-- MuJoCo 场景 `src/rl_sar_zoo/go2w_description/mjcf/scene_wtw.xml` 由本项目 `go2w.xml` 生成，物理参数与 `go2w_wtw.yaml` 一致（编译后质量、惯量、阻尼、惯量补偿、碰撞参数逐项相同）。`rl_sim_mujoco` 改为在每个物理步内用当前关节状态计算电机 PD（`mjcb_control`）。
-
-```bash
-cd ~/Downloads/rl_sar-main
-./build_go2w.sh                  # 只编译 Go2W：x86_64 编实机 + 仿真，aarch64 只编实机
-./build_go2w.sh --clean          # 删除 cmake_build 后重新编译
-./build_go2w.sh --real           # 只编实机 rl_real_go2
-./cmake_build/bin/rl_sim_mujoco go2w scene_wtw        # 仿真
-./cmake_build/bin/rl_real_go2 <网卡名> wheel           # 实机
-```
-
-键盘：`0` 起立，`1` 进入策略，W/S、A/D、Q/E 每次增减 0.1 个摇杆量，空格清零，`P` 进入阻尼模式。实机手柄 A 起立、RB+上 进入策略、LB+X 阻尼。
-
-C++ 与 Python Sim2Sim 逐步回放 200 个控制步，观测和动作的最大误差为 2e-6。关节状态无延迟时闭环跟踪与 Python 一致（±1 m/s 实测 0.994 / −0.995，横移 0.3 实测 0.319，转向 0.8 实测 0.816）。观测滞后一个物理步（5 ms）时，滚行不受影响，但迈步跟踪变差：横移 0.3 实测 0.20，组合指令 (0.8, 0.25, 0.6) 的 vy 只有 0.06。训练没有随机化观测延迟，实机前应留意这一点。
 
 ## 训练随机化
 
@@ -249,7 +239,7 @@ C++ 与 Python Sim2Sim 逐步回放 200 个控制步，观测和动作的最大�
 | --- | --- | --- |
 | 启动 | 折算惯量 `dof_armature` | 12 个腿关节与 4 个轮关节各自独立均匀采样 0.001–0.003 kg·m²，不影响浮动基座 |
 | 启动 | 质量和质心 | 基座质量加 ±1 kg，12 个腿连杆质量分别乘 0.9–1.1，基座质心三轴各偏移 ±0.03 m。保留刚体惯性张量 |
-| 启动 | 电机增益 | 腿部 Kp、Kd 各自独立乘 0.9–1.1 的对数均匀倍率，轮子仅对速度增益 Kv 做同范围随机化 |
+| 启动 | 电机增益 | 腿部 Kp、Kd 各自独立乘 0.9–1.1 的均匀倍率，轮子仅对速度增益 Kv 做同范围随机化 |
 | 启动 | 电机输出 | 各电机限幅后独立乘 0.9–1.1 均匀倍率。执行器和关节的力矩限幅同步缩放 |
 | 启动 | 轮地摩擦 | 每台机器人四轮共享一个 0.3–1.2 的均匀采样值，训练时轮碰撞体的摩擦优先于地面 |
 | 启动 | 编码器偏置 | 腿部位置控制目标减去各自的 ±0.01 rad 偏置，轮子采用速度控制 |

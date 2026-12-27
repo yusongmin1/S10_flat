@@ -102,6 +102,7 @@ def make_spin(single, play=False):
             ("fall", mdp.is_terminated, -12.0),
         ]
     }
+    cfg.metrics = {}
     return cfg
 
 

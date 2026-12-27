@@ -1,4 +1,5 @@
 from mjlab.envs import ManagerBasedRlEnvCfg, mdp
+from mjlab.managers.metrics_manager import MetricsTermCfg
 from mjlab.managers.observation_manager import ObservationGroupCfg, ObservationTermCfg as Obs
 from mjlab.managers.reward_manager import RewardTermCfg as Reward
 from mjlab.managers.scene_entity_config import SceneEntityCfg
@@ -56,8 +57,8 @@ def make_env(play=False, model="S10"):
         actions={"drive": drive},
         observations={"actor": observations(True, play), "critic": observations(False, play)},
         rewards={
-            "track_xy": Reward(func=r.tracking, weight=4., params={"yaw": False}),
-            "track_yaw": Reward(func=r.tracking, weight=2.5, params={"yaw": True}),
+            "tracking_lin_vel": Reward(func=r.tracking, weight=3., params={"yaw": False}),
+            "tracking_ang_vel": Reward(func=r.tracking, weight=1.5, params={"yaw": True}),
             "pose": Reward(func=r.leg_pose, weight=1.6),
             "quiet_legs": Reward(func=r.leg_motion, weight=-.04),
             "rolling": Reward(func=r.wheels, weight=1.),
@@ -67,9 +68,10 @@ def make_env(play=False, model="S10"):
             "wobble": Reward(func=r.wobble, weight=-.15),
             "height": Reward(func=r.height, weight=-80.),
             "slip": Reward(func=r.slip, weight=-1.),
-            "smoothness": Reward(func=mdp.action_rate_l2, weight=-.018),
+            "action_rate_l2": Reward(func=mdp.action_rate_l2, weight=-.018),
+            "dof_acc_l2": Reward(func=mdp.joint_acc_l2, weight=-2.5e-7),
             "effort": Reward(func=mdp.joint_torques_l2, weight=-.00012),
-            "limits": Reward(func=mdp.joint_pos_limits, weight=-3., params={"asset_cfg": legs()}),
+            "dof_pos_limits": Reward(func=mdp.joint_pos_limits, weight=-3., params={"asset_cfg": legs()}),
             "fall": Reward(func=mdp.is_terminated, weight=-40.),
         },
         terminations={
@@ -77,6 +79,10 @@ def make_env(play=False, model="S10"):
             "tilt": End(func=mdp.bad_orientation, params={"limit_angle": .85}),
             "low": End(func=mdp.root_height_below_minimum, params={"minimum_height": .29 if model == "M20" else .21}),
         })
+    cfg.metrics = {
+        "error_vel_xy": MetricsTermCfg(func=r.error_vel_xy),
+        "error_vel_yaw": MetricsTermCfg(func=r.error_vel_yaw),
+    }
     if not play:
         cfg.events.update(training_events())
     return cfg

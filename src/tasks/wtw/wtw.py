@@ -153,11 +153,6 @@ def stance_air(env):
     return (a.desired * ~r.contact(env)).mean(1)
 
 
-def action_jerk(env):
-    m = env.action_manager
-    return (m.action - 2 * m.prev_action + m.prev_prev_action).square().sum(1)
-
-
 def observations(actor, play, joints=JOINTS):
     def noise(v):
         return UniformNoiseCfg(n_min=-v, n_max=v) if actor else None
@@ -186,7 +181,7 @@ def make_wtw(play=False):
         "stance_slip": Reward(func=stance_slip, weight=-4.),
         "clearance": Reward(func=clearance, weight=-800.),
         "stance_air": Reward(func=stance_air, weight=-1.),
-        "jerk": Reward(func=action_jerk, weight=-.01),
+        "action_smoothness_l2": Reward(func=mdp.action_acc_l2, weight=-.01),
     })
     return cfg
 

@@ -172,7 +172,7 @@ def make_climb(play=False):
     cfg.terminations = {"failure": End(func=failure), "invalid_physics": End(func=invalid_physics),
                         "crossed": End(func=complete, time_out=True),
                         "timeout": End(func=mdp.time_out, time_out=True)}
-    for name, func in (("track_xy", track), ("track_yaw", track), ("pose", posture),
+    for name, func in (("tracking_lin_vel", track), ("tracking_ang_vel", track), ("pose", posture),
                        ("contact_pattern", contacts), ("height", base_height), ("level", level)):
         cfg.rewards[name].func = func
     for name, term, factor in (("quiet_legs", "leg_motion", .03), ("rolling", "wheels", .15),

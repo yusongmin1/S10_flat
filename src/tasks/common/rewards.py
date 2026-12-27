@@ -14,10 +14,26 @@ def velocity(env):
                         d.root_link_ang_vel_w[:, 2]), dim=1)
 
 
+def velocity_delta(env):
+    return velocity(env) - env.command_manager.get_command("twist")[:, :3]
+
+
+def error_vel_xy(env):
+    return velocity_delta(env)[:, :2].norm(dim=1)
+
+
+def error_vel_yaw(env):
+    return velocity_delta(env)[:, 2].abs()
+
+
 def tracking(env, yaw):
-    error = velocity(env) - env.command_manager.get_command("twist")
-    cost = (error[:, 2] / .38).square() if yaw else (error[:, :2] / .30).square().sum(1)
-    return torch.exp(-cost)
+    # Same kernels as dreamwaq M20: body-frame error, tracking_sigma 0.25.
+    command = env.command_manager.get_command("twist")
+    d = env.scene["robot"].data
+    if yaw:
+        return torch.exp(-(d.root_link_ang_vel_b[:, 2] - command[:, 2]).square() / .25)
+    error = d.root_link_lin_vel_b[:, :2] - command[:, :2]
+    return torch.exp(-error.square().sum(1) / .25)
 
 
 def leg_pose(env):

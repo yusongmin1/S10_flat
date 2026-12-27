@@ -3,7 +3,8 @@ import os
 from pathlib import Path
 
 import torch
-from mjlab.rl import MjlabOnPolicyRunner
+
+from src.tasks.common.runner import GroupedRunner
 
 from .course import EXTRA_OBS
 
@@ -42,7 +43,7 @@ def extend_flat(state):
     return state
 
 
-class ClimbRunner(MjlabOnPolicyRunner):
+class ClimbRunner(GroupedRunner):
     source = None
 
     def learn(self, num_learning_iterations, init_at_random_ep_len=False):

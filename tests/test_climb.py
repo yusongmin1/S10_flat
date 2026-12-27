@@ -36,7 +36,9 @@ def test_split():
     assert c.order[612:614].tolist() == [[0, 1, 2, 3], [2, 3, 0, 1]]
     c.buf[:, 0] = c.sign
     data = SimpleNamespace(heading_w=c.yaw.clone(), root_link_lin_vel_w=torch.zeros(c.num_envs, 3),
-                           root_link_ang_vel_w=torch.zeros(c.num_envs, 3))
+                           root_link_ang_vel_w=torch.zeros(c.num_envs, 3),
+                           root_link_lin_vel_b=torch.zeros(c.num_envs, 3),
+                           root_link_ang_vel_b=torch.zeros(c.num_envs, 3))
     env = SimpleNamespace(scene={"robot": SimpleNamespace(data=data)},
                           command_manager=SimpleNamespace(get_term=lambda _: c, get_command=lambda _: c.buf))
     data.root_link_lin_vel_w[612:615, 0] = torch.tensor([2., 1., -.5])

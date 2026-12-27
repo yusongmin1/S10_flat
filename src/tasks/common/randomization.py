@@ -3,8 +3,6 @@
 All joints sample armature from ARMATURE_RANGE, except the Go2W legs, which
 keep their measured rotor inertias.
 """
-from math import log
-
 import torch
 from mjlab.actuator import BuiltinVelocityActuator
 from mjlab.envs import mdp
@@ -32,8 +30,7 @@ def randomize_motors(env, env_ids, kp_range, kd_range, torque_multiplier):
             *torque_multiplier)
 
         def gain(bounds):
-            return strength * torch.empty_like(strength).uniform_(
-                log(bounds[0]), log(bounds[1])).exp_()
+            return strength * torch.empty_like(strength).uniform_(*bounds)
 
         kd = gain(kd_range)
         # Velocity servos use the same Kv on target and feedback, and no Kp.
