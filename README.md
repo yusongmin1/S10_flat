@@ -1,10 +1,21 @@
-# 云深处 S10 与 M20 运动控制
+# 云深处 S10、M20 与 M20S 运动控制
+
+S10 [三模式站立与移动](docs/STAND.md)使用平地 WTW、后双足和前双足三种模式。训练用 `scripts/train.sh --task stand`，自动回放用 `.venv/bin/python scripts/play.py --task stand --switch-seconds 3`。
+
+[M20S 未知负载课程](docs/M20S_PAYLOAD.md)通过 15 帧 WTW 历史适应 0–35 kg 负载。控制器不接收负载质量，回放参数仅设置仿真载荷。训练用 `scripts/train.sh --task m20s`，回放用 `.venv/bin/python scripts/play.py --task m20s --payload-kg 35`。
+
+S10 [指令切换回旋](docs/SPIN_SWITCH.md)分为三个独立任务。每个任务都有默认站立和四轮旋转，再分别学习双腿、单腿或连续回旋。原有 double、single 和 flare 仍运行旧版定时序列。
 
 S10 平地行走使用无参考轨迹的 walk-these-ways 任务。S10 双腿、单腿和连续托马斯回旋，以及 M20 双向高台任务共用 mjlab 注册与 RSL-RL 训练入口。[连续托马斯回旋](docs/FLARE.md)包含侧向换支撑和腾空腿横扫。双腿和单腿回旋的配置、回放、训练方法及测试结果见 [S10 回旋任务](docs/MJLAB_SPIN.md)。M20 高台见 [M20_CLIMB.md](docs/M20_CLIMB.md)。
 
 ```bash
 scripts/train.sh                       # 默认训练 S10 wtw
 .venv/bin/python scripts/play.py       # 默认回放 S10 wtw
+scripts/train.sh --task spin-double
+scripts/train.sh --task spin-single
+scripts/train.sh --task spin-flare
+.venv/bin/python scripts/play.py --task spin-double
+.venv/bin/python scripts/evaluate_switch.py --task spin-double
 .venv/bin/python scripts/play.py --task flare
 .venv/bin/python scripts/evaluate_flare.py
 .venv/bin/python scripts/play.py --task double
@@ -19,7 +30,7 @@ scripts/train.sh --task single
 
 | 路径 | 内容 |
 | --- | --- |
-| `src/assets/robots/` | S10、M20、Go2W 的 XML 和网格 |
+| `src/assets/robots/` | S10、M20、M20S、Go2W 的 XML 和网格 |
 | `src/tasks/` | mjlab 任务：`common/` 共享环境，`wtw/` 平地行走，`climb/` M20 高台，`spin/` 双腿、单腿和连续回旋 |
 | `scripts/` | 训练、回放和评估脚本 |
 | `deploy_mujoco/` | CPU MuJoCo Sim2Sim：S10 / Go2W wtw 和回旋 |
@@ -202,7 +213,11 @@ scripts/train.sh --task wtw
 
 配置中的惯量与当前 `go2w.py` 相同（腿部实测值 0.00448 / 0.01652，轮子 0.002）。`2026-12-25_12-14` 之前的运行用的是腿部计算值和轮子 0.02，严格复现时改 `armature`。`2026-12-25_11-52-21/model_2900` 在 CPU MuJoCo 中的无窗口结果与 mjlab 一致：横移 0.3 m/s 实测 0.313（mjlab 0.315），原地转 0.8 rad/s 实测 0.812（mjlab 0.807），组合指令 (0.8, 0.25, 0.6) 实测 (0.799, 0.253, 0.619)（mjlab (0.808, 0.255, 0.619)）。
 
-### 托马斯回旋 Sim2Sim
+### 指令切换回旋 Sim2Sim
+
+运行 `.venv/bin/python deploy_mujoco/deploy_mujoco_switch.py --task spin-single`，数字键 0 站立、1 四轮、2 进入当前专项动作，双腿和单腿任务另可用 3 选择前腿支撑。详见 [spin 控制说明](docs/SPIN_SWITCH.md)。
+
+### 旧版定时回旋 Sim2Sim
 
 `deploy_mujoco/deploy_mujoco_spin.py` 运行双腿和单腿回旋。`spin/control.py` 的时序参考与动作混合、`spin/mdp.py` 的 61 维观测和终止条件已移植为 numpy。物理设置与训练相同（4 ms 欧拉积分、12 ms 策略步、开启自碰撞、腿部 PD 220/4.5），在 `configs/spin_double.yaml` 和 `configs/spin_single.yaml` 中设置。每次从静止开始，完整执行 952 步序列。
 

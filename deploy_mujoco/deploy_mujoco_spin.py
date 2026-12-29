@@ -218,10 +218,17 @@ class SpinDeploy:
             self.cfg = cfg = yaml.safe_load(f)
         self.single = bool(cfg["single"])
         self.task = "single" if self.single else "double"
+        self.default_angles = default_angles()
+        self.setup_sim(cfg, args.policy, 61)
+        self.controller = SpinController(self.single, self.control_dt, self.kp, self.kd,
+                                         self.wheel_kv)
+        self.reset(0.)
+
+    def setup_sim(self, cfg, policy, obs_dim):
+        self.leg_bias = 0.
         self.dt = cfg["simulation_dt"]
         self.decimation = cfg["control_decimation"]
         self.control_dt = self.dt * self.decimation
-        self.default_angles = default_angles()
         self.kp, self.kd, self.wheel_kv = cfg["leg_kp"], cfg["leg_kd"], cfg["wheel_kv"]
         self.leg_limit, self.wheel_limit = cfg["leg_torque_limit"], cfg["wheel_torque_limit"]
 
@@ -240,19 +247,17 @@ class SpinDeploy:
         self.illegal_geoms = {g for g in self.robot_geoms
                               if "_collision" in names[g] and g not in self.wheel_geoms}
 
-        policy_path = resolve_policy(args.policy or cfg.get("policy_path"), self.task)
+        policy_path = resolve_policy(policy or cfg.get("policy_path"), self.task)
         print(f"policy: {policy_path}")
         self.policy = ort.InferenceSession(str(policy_path), providers=["CPUExecutionProvider"])
         self.input_name = self.policy.get_inputs()[0].name
-        if self.policy.get_inputs()[0].shape[1] != 61:
-            raise ValueError("Spin policies take 61 observations")
+        allowed = obs_dim if isinstance(obs_dim, tuple) else (obs_dim,)
+        if self.policy.get_inputs()[0].shape[1] not in allowed:
+            raise ValueError(f"{self.task} policies take {obs_dim} observations")
 
-        self.controller = SpinController(self.single, self.control_dt, self.kp, self.kd,
-                                         self.wheel_kv)
         self.render_utils = MujocoRenderUtils(
             self.m, base_body_names=tuple(cfg["base_body_names"]),
             foot_force_arrow_scale=cfg["foot_force_arrow_scale"])
-        self.reset(0.)
 
     # ---------------- state ----------------
     def reset(self, rate):
@@ -350,7 +355,7 @@ class SpinDeploy:
         c = self.controller
         tau_leg = self.kp * (c.leg_target - self.d.qpos[self.leg_q]) - self.kd * self.d.qvel[self.leg_dq]
         tau_wheel = self.wheel_kv * (c.wheel_target - self.d.qvel[self.wheel_dq])
-        self.d.ctrl[self.leg_act] = np.clip(tau_leg, -self.leg_limit, self.leg_limit)
+        self.d.ctrl[self.leg_act] = np.clip(tau_leg + self.leg_bias, -self.leg_limit, self.leg_limit)
         self.d.ctrl[self.wheel_act] = np.clip(tau_wheel, -self.wheel_limit, self.wheel_limit)
 
     def hold_step(self):

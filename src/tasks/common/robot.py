@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import mujoco
@@ -75,6 +75,10 @@ PLATFORMS = {
 }
 
 
+# M20S MJCF has the same geometry, masses and nominal pose as M20.
+PLATFORMS["M20S"] = replace(PLATFORMS["M20"], leg_limit=140., wheel_limit=28.5)
+
+
 def spec():
     xml = Path(__file__).resolve().parents[2] / "assets/robots/deep_robotics_s10/xmls/S10.xml"
     return mujoco.MjSpec.from_file(str(xml))
@@ -83,6 +87,23 @@ def spec():
 def m20_spec():
     xml = Path(__file__).resolve().parents[2] / "assets/robots/deep_robotics_m20/xmls/M20.xml"
     return mujoco.MjSpec.from_file(str(xml))
+
+
+def m20s_spec():
+    xml = Path(__file__).resolve().parents[2] / "assets/robots/deep_robotics_m20s/xmls/M20S.xml"
+    model = mujoco.MjSpec.from_file(str(xml))
+    # The SDK ships a standalone scene. mjlab provides its own floor and drives.
+    for element in (model.geom("floor"), *model.lights, *model.actuators, *model.sensors):
+        model.delete(element)
+    for body in model.bodies:
+        for i, geom in enumerate(g for g in body.geoms if g.contype):
+            geom.name = f"{body.name}_collision{i}"
+    # A separate welded box preserves the randomized base COM and inertia.
+    # Compile at 1 kg so the reset event can scale the principal moments per kg.
+    payload = model.body("base_link").add_body(name="payload", pos=(0., 0., .18))
+    payload.add_geom(name="cargo", type=mujoco.mjtGeom.mjGEOM_BOX, size=(.21, .12, .09),
+                     mass=1., contype=0, conaffinity=0, group=2, rgba=(.2, .48, .68, 1.))
+    return _with_wheel_priority(model)
 
 
 def training_spec():
@@ -103,7 +124,8 @@ def _with_wheel_priority(model):
 def robot(play=False, model="S10"):
     p = PLATFORMS[model]
     play_spec, train_spec = {"S10": (spec, training_spec),
-                             "M20": (m20_spec, m20_training_spec)}[model]
+                             "M20": (m20_spec, m20_training_spec),
+                             "M20S": (m20s_spec, m20s_spec)}[model]
     delay = 0 if play else 3
     return EntityCfg(
         spec_fn=play_spec if play else train_spec,
